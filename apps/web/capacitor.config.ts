@@ -9,7 +9,7 @@ const config: CapacitorConfig = {
     // url: 'https://boi-hat.vercel.app',
     
     // Local Wi-Fi testing (runs directly from your PC to your phone on the same Wi-Fi):
-    url: 'http://192.168.0.106:3000',
+    url: 'http://192.168.1.107:3000',
     cleartext: true,
   },
   android: {

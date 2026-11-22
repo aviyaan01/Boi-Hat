@@ -162,6 +162,7 @@ model User {
   reports_made      Report[]            @relation("ReportsMade")
   wallet            SellerWallet?
 
+  @@index([role, status])
   @@map("users")
 }
 
@@ -303,6 +304,11 @@ model Book {
   featured_ads     FeaturedAd[]
   behavior_events  UserBehaviorEvent[]
 
+  @@index([status, created_at(sort: Desc)])
+  @@index([seller_id])
+  @@index([author_id])
+  @@index([price])
+  @@index([is_featured, status])
   @@map("books")
 }
 
@@ -464,6 +470,10 @@ model Order {
   disputes                  Dispute[]
   reviews                   Review[]
 
+  @@index([buyer_id])
+  @@index([seller_id])
+  @@index([order_status])
+  @@index([created_at(sort: Desc)])
   @@map("orders")
 }
 

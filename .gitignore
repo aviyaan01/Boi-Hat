@@ -47,6 +47,8 @@ Thumbs.db
 key.properties
 *.jks
 *.keystore
+google-services*.json
+*.json.bak
 apps/mobile/android/local.properties
 apps/mobile/android/.gradle/
 apps/mobile/build/
