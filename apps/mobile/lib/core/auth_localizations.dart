@@ -60,7 +60,7 @@ class AuthLocalizations {
   static String get usernameTaken =>
       isBangla ? 'ইউজারনেমটি আগে থেকেই নেওয়া' : 'Username already taken';
   static String get usernameInconclusive =>
-      isBangla ? 'যাচাই করা যায়নি, আবার চেষ্টা করুন' : 'Could not verify, please try again';
+      isBangla ? 'নেটওয়ার্ক ধীর, তবুও এগিয়ে যেতে পারেন' : 'Slow network, you can still proceed';
   static String get retryCheck =>
       isBangla ? 'আবার চেষ্টা করুন' : 'Retry';
   static String get suggestionsLabel =>

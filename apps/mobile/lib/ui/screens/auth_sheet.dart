@@ -744,7 +744,7 @@ class _AuthSheetState extends State<AuthSheet> {
                           )
                         : _usernameInconclusive
                             ? IconButton(
-                                icon: const Icon(Icons.warning_amber_rounded, color: Color(0xFFD97706)),
+                                icon: const Icon(Icons.info_outline_rounded, color: Color(0xFF6B7280)),
                                 tooltip: AuthLocalizations.retryCheck,
                                 onPressed: _retryUsernameCheck,
                               )
@@ -765,7 +765,7 @@ class _AuthSheetState extends State<AuthSheet> {
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         if (_usernameInconclusive) ...[
-                          const Icon(Icons.warning_amber_rounded, size: 14, color: Color(0xFFD97706)),
+                          const Icon(Icons.info_outline_rounded, size: 14, color: Color(0xFF6B7280)),
                           const SizedBox(width: 4),
                         ],
                         Expanded(
@@ -774,7 +774,7 @@ class _AuthSheetState extends State<AuthSheet> {
                             style: TextStyle(
                               fontSize: 11,
                               color: _usernameInconclusive
-                                  ? const Color(0xFFB45309)
+                                  ? const Color(0xFF6B7280)
                                   : _usernameAvailable == true
                                       ? Colors.green.shade700
                                       : Colors.red.shade700,
