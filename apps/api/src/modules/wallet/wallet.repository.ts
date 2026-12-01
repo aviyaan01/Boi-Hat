@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma.service';
 import { PayoutRequestDto, PayoutStatus } from '@boi-hat/shared-types';
 
@@ -248,5 +248,109 @@ export class WalletRepository {
     }, TX_OPTIONS);
 
     return this.formatPayout(payout);
+  }
+
+  async getPayoutRequests(status?: string) {
+    const rows = await this.prisma.payoutRequest.findMany({
+      where: status ? { status: status as any } : undefined,
+      include: {
+        wallet: {
+          select: {
+            id: true,
+            user_id: true,
+            available_balance: true,
+            user: { select: { id: true, name: true, email: true } },
+          },
+        },
+      },
+      orderBy: { requested_at: 'desc' },
+    });
+    return rows.map((p) => ({
+      ...this.formatPayout(p),
+      wallet: p.wallet,
+    }));
+  }
+
+  async approvePayout(payoutId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.payoutRequest.findUnique({ where: { id: payoutId } });
+      if (!existing) throw new NotFoundException('Payout request not found');
+
+      const claimed = await tx.payoutRequest.updateMany({
+        where: { id: payoutId, status: PayoutStatus.PENDING as any },
+        data: { status: PayoutStatus.PROCESSING as any },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException('Only pending payout requests can be approved.');
+      }
+
+      const updated = await tx.payoutRequest.findUnique({ where: { id: payoutId } });
+      return this.formatPayout(updated!);
+    }, TX_OPTIONS);
+  }
+
+  async rejectPayout(payoutId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.payoutRequest.findUnique({ where: { id: payoutId } });
+      if (!existing) throw new NotFoundException('Payout request not found');
+
+      const claimed = await tx.payoutRequest.updateMany({
+        where: {
+          id: payoutId,
+          status: { in: [PayoutStatus.PENDING as any, PayoutStatus.PROCESSING as any] },
+        },
+        data: {
+          status: PayoutStatus.REJECTED as any,
+          processed_at: new Date(),
+        },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException('Payout request cannot be rejected in its current state.');
+      }
+
+      // Refund deducted amount back to seller's available balance atomically
+      await tx.sellerWallet.update({
+        where: { id: existing.wallet_id },
+        data: { available_balance: { increment: existing.amount } },
+      });
+
+      await tx.walletTransaction.create({
+        data: {
+          wallet_id: existing.wallet_id,
+          amount: existing.amount,
+          type: 'payout_refund',
+          reference_id: payoutId,
+          idempotency_key: `payout_refund:${payoutId}`,
+          description: `উত্তোলন অনুরোধ #${payoutId.slice(0, 8)} বাতিল হওয়ায় অর্থ ব্যালেন্সে ফেরত দেওয়া হয়েছে`,
+        },
+      });
+
+      const updated = await tx.payoutRequest.findUnique({ where: { id: payoutId } });
+      return this.formatPayout(updated!);
+    }, TX_OPTIONS);
+  }
+
+  async markPayoutPaid(payoutId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.payoutRequest.findUnique({ where: { id: payoutId } });
+      if (!existing) throw new NotFoundException('Payout request not found');
+
+      const claimed = await tx.payoutRequest.updateMany({
+        where: {
+          id: payoutId,
+          status: { in: [PayoutStatus.PENDING as any, PayoutStatus.PROCESSING as any] },
+        },
+        data: {
+          status: PayoutStatus.PAID as any,
+          processed_at: new Date(),
+        },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException('Payout request cannot be marked paid in its current state.');
+      }
+
+      const updated = await tx.payoutRequest.findUnique({ where: { id: payoutId } });
+      return this.formatPayout(updated!);
+    }, TX_OPTIONS);
   }
 }

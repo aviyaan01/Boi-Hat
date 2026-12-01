@@ -428,6 +428,7 @@ CREATE TABLE "disputes" (
     "order_id" TEXT NOT NULL,
     "raised_by" TEXT NOT NULL,
     "reason" TEXT NOT NULL,
+    "evidence" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "status" "DisputeStatus" NOT NULL DEFAULT 'open',
     "resolution_notes" TEXT,
     "admin_id" TEXT,

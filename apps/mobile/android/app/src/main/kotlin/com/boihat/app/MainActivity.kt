@@ -1,4 +1,4 @@
-package com.boihat.boi_hat_mobile
+package com.boihat.app
 
 import io.flutter.embedding.android.FlutterActivity
 

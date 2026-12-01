@@ -298,3 +298,42 @@ Record of each fix applied during hardening. Every entry documents the issue, th
   - `apps/api/src/modules/health/health.controller.ts` & `apps/api/src/modules/health/health.module.ts` (added email readiness status to `GET /health` and added `GET /health/ready` returning `503` when DB or email is unready)
   - `apps/api/src/modules/email/email-and-deploy.spec.ts` (new — 11 tests covering Dockerfile, render.yaml, package.json, baseline migration, seed prod guard, Resend/SMTP/console prod fail-fast, and `/health/ready`)
 - **How It Was Tested:** Verified `npx prisma migrate deploy` + `npx prisma migrate status` against a clean Postgres schema (`test_boihat_migcheck` -> `Database schema is up to date!`, then dropped); ran `npm run build` (0 errors) and `email-and-deploy.spec.ts` + `health.controller.spec.ts` + `brevo-email.provider.spec.ts` (3/3 suites, 17/17 tests passed).
+
+### FIX-027: Dispute Resolution with Escrow Hold, Payout DTO & Admin Workflow, and Scheduled Cron Jobs
+- **Issue:** Disputes lacked an `evidence` field and admin resolution endpoints to refund buyers or release held escrow to sellers; `POST /wallet/payout-request` lacked a class-validator DTO and admin approve/reject/mark-paid workflow; `POST /wallet/release-pending` was callable by any authenticated user instead of automated cron jobs + admin-only access.
+- **Files Changed:**
+  - `apps/api/prisma/schema.prisma` & `apps/api/prisma/migrations/20261101000000_init/migration.sql` (added `evidence String[] @default([])` to `Dispute`)
+  - `apps/api/src/modules/orders/dto/orders.dto.ts` (added validated `evidence?: string[]` to `RaiseDisputeDto`)
+  - `apps/api/src/modules/orders/orders.repository.ts` & `apps/api/src/modules/orders/orders.controller.ts` (persisted `Dispute` with `evidence`, held escrow while disputed, added transactional `getDisputes` & `resolveDispute` for `refund_buyer` and `release_to_seller`)
+  - `apps/api/src/modules/wallet/dto/payout.dto.ts` (new — `RequestPayoutDto` with `@IsNumber()`, `@IsPositive()`, `@Min(100)`, `@IsEnum(PayoutMethod)`, `@IsNotEmpty()`)
+  - `apps/api/src/modules/wallet/wallet.repository.ts` (added transactional `getPayoutRequests`, `approvePayout`, `rejectPayout` with automatic balance refund, and `markPayoutPaid`)
+  - `apps/api/src/modules/wallet/wallet.controller.ts` (wired `RequestPayoutDto` and restricted `POST /wallet/release-pending` to `@Roles(Role.ADMIN)`)
+  - `apps/api/src/modules/admin/dto/admin.dto.ts` (new — `ResolveDisputeDto`)
+  - `apps/api/src/modules/admin/admin.controller.ts` (added `GET /admin/disputes`, `POST /admin/disputes/:id/resolve`, `GET /admin/payouts`, `PATCH /admin/payouts/:id/approve`, `PATCH /admin/payouts/:id/reject`, `PATCH /admin/payouts/:id/mark-paid`)
+  - `apps/api/src/common/scheduled-jobs.service.ts` (new — `@Cron(CronExpression.EVERY_10_MINUTES)` jobs for `releaseExpiredDisputes` and `checkExpiredAds`)
+  - `apps/api/src/app.module.ts` & `apps/api/package.json` (installed `@nestjs/schedule@^4.1.2`, registered `ScheduleModule.forRoot()` and `ScheduledJobsService`)
+  - `apps/api/src/test/disputes-payouts-cron.integration.spec.ts` (new — full Postgres integration suite)
+- **How It Was Tested:** Pushed schema to `test_boihat`, ran `npm run build` (0 errors) and `disputes-payouts-cron.integration.spec.ts` + `wallet.spec.ts` (2/2 suites, 8/8 tests passed).
+
+### FIX-028: Web Auth Refresh Flow (httpOnly Cookies + In-Memory Token) & Mobile/Capacitor Hardening
+- **Issue:** `apps/web` stored JWT access tokens in `localStorage` (XSS exposure), did not send `credentials: 'include'` or auto-refresh on `401`, and fell back to `http://<host>:4000` when `NEXT_PUBLIC_API_URL` was unset. On mobile/Capacitor, app IDs were mismatched (`com.boihat.app` vs `com.boihat.boi_hat_mobile` vs `www.boihat.com`), `capacitor.config.ts` hardcoded a LAN IP with `cleartext: true` and `allowMixedContent: true`, `google-services (2).json` with a real Firebase API key was committed to git, and Android release builds fell back to the debug signing key.
+- **Files Changed:**
+  - `apps/web/lib/api.ts` (removed `localStorage` access token storage and `http://<host>:4000` fallback; enforced required `NEXT_PUBLIC_API_URL`; added in-memory token store, `credentials: 'include'`, deduplicated `refreshAccessToken()`, and automatic 401 retry)
+  - `apps/web/lib/auth.tsx` (removed all `localStorage` access token calls; bootstrapped session via `httpOnly` cookie refresh on mount)
+  - `apps/web/capacitor.config.ts` (removed LAN IP, `cleartext: true`, and `allowMixedContent: true`; switched to env-based `CAPACITOR_SERVER_URL`)
+  - `apps/mobile/android/app/build.gradle.kts`, `apps/mobile/android/app/src/main/kotlin/com/boihat/app/MainActivity.kt`, `apps/web/android/app/build.gradle` (unified App ID to `com.boihat.app`; added `gradle.taskGraph.whenReady` fail-fast check requiring a real `key.properties` release keystore)
+  - `google-services (2).json` (**removed via `git rm -f`**)
+  - `google-services.example.json` (new — sanitized template with unified `package_name: "com.boihat.app"`)
+  - `.gitignore` (added `google-services*.json`, `!google-services.example.json`, `GoogleService-Info*.plist`)
+- **How It Was Tested:** Verified `git rm -f "google-services (2).json"` and ran `NEXT_PUBLIC_API_URL=http://localhost:4000 npm --workspace=@boi-hat/web run build` (0 errors, 16/16 routes built).
+
+### FIX-029: Repo Cleanup (Dead Files, Unused Deps/Docker Services) & Accurate README
+- **Issue:** `apps/web/app/(buyer)/page.original.tsx` and `.agents/` were committed to git; unused `@neon/config`, `@neon/env`, and `@neondatabase/serverless` packages were listed in `package.json`; unused `redis` and `meilisearch` services remained in `docker-compose.yml`; `README.md` still described removed phone OTP (`+8801700000000` / `123456`), in-memory fallback, wrong boost prices (৳49/৳29/৳19), and Redis/Meilisearch.
+- **Files Changed:**
+  - `apps/web/app/(buyer)/page.original.tsx` (**deleted via `git rm -f`**)
+  - `.agents/` (**removed via `git rm -rf`**) & `.gitignore` (added `.agents/`)
+  - `package.json` (removed `@neon/config` and `@neon/env`)
+  - `apps/web/package.json` (removed `@neondatabase/serverless`)
+  - `docker-compose.yml` (removed unused `redis` and `meilisearch` services, volumes, and env vars)
+  - `README.md` (updated to reflect npm workspaces, Email OTP + Username auth, PostgreSQL + Prisma persistence, exact `AD_PACKAGES` prices ৳20/৳35/৳50, and `postgres`+`api`+`web` Docker Compose stack; removed inaccurate claims)
+- **How It Was Tested:** Verified `npm run build` (0 errors) and `NEXT_PUBLIC_API_URL=http://localhost:4000 npm --workspace=@boi-hat/web run build` (0 errors, 16/16 routes built).

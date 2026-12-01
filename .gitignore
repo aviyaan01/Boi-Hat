@@ -41,12 +41,16 @@ apps/web/android/local.properties
 Thumbs.db
 
 .neon
+.agents/
 
 
 # Flutter & Android release keystores / credentials
 key.properties
 *.jks
 *.keystore
+google-services*.json
+!google-services.example.json
+GoogleService-Info*.plist
 apps/mobile/android/local.properties
 apps/mobile/android/.gradle/
 apps/mobile/build/

@@ -5,11 +5,13 @@ import {
   Body,
   UseGuards,
   Req,
-  BadRequestException,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../common/jwt-auth.guard';
+import { RolesGuard } from '../../common/roles.guard';
+import { Roles } from '../../common/roles.decorator';
+import { Role } from '@boi-hat/shared-types';
 import { WalletRepository } from './wallet.repository';
-import { PayoutRequestDto } from '@boi-hat/shared-types';
+import { RequestPayoutDto } from './dto/payout.dto';
 
 @Controller('wallet')
 @UseGuards(JwtAuthGuard)
@@ -21,17 +23,15 @@ export class WalletController {
     return this.walletRepo.getWalletSummary(req.user.id);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
   @Post('release-pending')
   async releasePendingFunds() {
     return this.walletRepo.releaseExpiredDisputes();
   }
 
   @Post('payout-request')
-  async requestPayout(@Req() req: any, @Body() body: PayoutRequestDto) {
-    if (!body.amount || !body.method || !body.account_number) {
-      throw new BadRequestException('উত্তোলনের পরিমাণ, মাধ্যম ও অ্যাকাউন্ট নম্বর আবশ্যক');
-    }
+  async requestPayout(@Req() req: any, @Body() body: RequestPayoutDto) {
     return this.walletRepo.requestPayout(req.user.id, body);
   }
 }
-

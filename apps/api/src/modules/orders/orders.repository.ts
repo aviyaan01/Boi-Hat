@@ -401,23 +401,186 @@ export class OrdersRepository {
     return this.formatOrder(updated);
   }
 
-  async raiseDispute(orderId: string, raisedBy: string, reason: string) {
-    const updated = await this.prisma.$transaction(async (tx) => {
-      await tx.dispute.create({
+  async raiseDispute(
+    orderId: string,
+    raisedBy: string,
+    reason: string,
+    evidence: string[] = [],
+  ) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const existingOpen = await tx.dispute.findFirst({
+        where: { order_id: orderId, status: 'open' },
+      });
+      if (existingOpen) {
+        throw new BadRequestException('An open dispute already exists for this order.');
+      }
+
+      const dispute = await tx.dispute.create({
         data: {
           order_id: orderId,
           raised_by: raisedBy,
           reason,
+          evidence: Array.isArray(evidence) ? evidence : [],
           status: 'open',
         },
       });
-      return tx.order.update({
+      const order = await tx.order.update({
         where: { id: orderId },
         data: { order_status: OrderStatus.DISPUTED as any },
         include: ORDER_INCLUDE,
       });
+      return { dispute, order };
     }, TX_OPTIONS);
 
-    return this.formatOrder(updated);
+    return {
+      dispute: {
+        ...result.dispute,
+        created_at: result.dispute.created_at.toISOString(),
+        updated_at: result.dispute.updated_at.toISOString(),
+      },
+      order: this.formatOrder(result.order),
+    };
+  }
+
+  async getDisputes(status?: string) {
+    const disputes = await this.prisma.dispute.findMany({
+      where: status ? { status: status as any } : undefined,
+      include: {
+        order: { select: { id: true, buyer_id: true, seller_id: true, price: true, total_amount: true, order_status: true, payment_status: true } },
+        raiser: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { created_at: 'desc' },
+    });
+    return disputes.map((d) => ({
+      ...d,
+      created_at: d.created_at.toISOString(),
+      updated_at: d.updated_at.toISOString(),
+    }));
+  }
+
+  /**
+   * Resolve an open dispute inside a single Postgres transaction.
+   * - `refund_buyer`: marks dispute `resolved_buyer`, order `cancelled` + `refunded`,
+   *   locks `escrow_released = true`, deducts held pending escrow from seller wallet.
+   * - `release_to_seller`: marks dispute `resolved_seller`, order `delivered` + `escrow_released = true`,
+   *   moves held pending escrow to seller's `available_balance`.
+   */
+  async resolveDispute(
+    disputeId: string,
+    adminId: string,
+    resolution: 'refund_buyer' | 'release_to_seller',
+    resolutionNotes?: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const dispute = await tx.dispute.findUnique({
+        where: { id: disputeId },
+        include: { order: true },
+      });
+      if (!dispute) {
+        throw new NotFoundException('Dispute not found');
+      }
+
+      const nextStatus = resolution === 'refund_buyer' ? 'resolved_buyer' : 'resolved_seller';
+      const claimed = await tx.dispute.updateMany({
+        where: { id: disputeId, status: 'open' },
+        data: {
+          status: nextStatus as any,
+          admin_id: adminId,
+          resolution_notes: resolutionNotes || null,
+        },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestException('Dispute has already been resolved.');
+      }
+
+      const order = dispute.order;
+      const earning = order.price - (order.platform_fee || 0);
+
+      if (resolution === 'refund_buyer') {
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            order_status: OrderStatus.CANCELLED as any,
+            payment_status: PaymentStatus.REFUNDED as any,
+            escrow_released: true,
+          },
+        });
+
+        if (order.escrow_credited && !order.escrow_released) {
+          const wallet = await tx.sellerWallet.findUnique({
+            where: { user_id: order.seller_id },
+          });
+          if (wallet) {
+            const newPending = Math.max(0, wallet.pending_balance - earning);
+            await tx.sellerWallet.update({
+              where: { id: wallet.id },
+              data: { pending_balance: newPending },
+            });
+            await tx.walletTransaction.create({
+              data: {
+                wallet_id: wallet.id,
+                amount: earning,
+                type: 'dispute_refund_debit',
+                reference_id: order.id,
+                idempotency_key: `dispute_refund:${disputeId}`,
+                description: `ডিসপিউট #${disputeId.slice(0, 8)} ক্রেতার পক্ষে নিষ্পত্তি - হোল্ডকৃত অর্থ রিফান্ড করা হয়েছে`,
+              },
+            });
+          }
+        }
+      } else {
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            order_status: OrderStatus.DELIVERED as any,
+            escrow_released: true,
+          },
+        });
+
+        if (order.escrow_credited && !order.escrow_released) {
+          const wallet = await tx.sellerWallet.upsert({
+            where: { user_id: order.seller_id },
+            create: {
+              user_id: order.seller_id,
+              available_balance: earning,
+              pending_balance: 0,
+            },
+            update: {
+              available_balance: { increment: earning },
+            },
+          });
+          const newPending = Math.max(0, wallet.pending_balance - earning);
+          await tx.sellerWallet.update({
+            where: { id: wallet.id },
+            data: { pending_balance: newPending },
+          });
+          await tx.walletTransaction.create({
+            data: {
+              wallet_id: wallet.id,
+              amount: earning,
+              type: 'credit_available',
+              reference_id: order.id,
+              idempotency_key: `dispute_release:${disputeId}`,
+              description: `ডিসপিউট #${disputeId.slice(0, 8)} বিক্রেতার পক্ষে নিষ্পত্তি - অর্থ ব্যালেন্সে যুক্ত হয়েছে`,
+            },
+          });
+        }
+      }
+
+      const resolvedDispute = await tx.dispute.findUnique({ where: { id: disputeId } });
+      const resolvedOrder = await tx.order.findUnique({
+        where: { id: order.id },
+        include: ORDER_INCLUDE,
+      });
+
+      return {
+        dispute: {
+          ...resolvedDispute!,
+          created_at: resolvedDispute!.created_at.toISOString(),
+          updated_at: resolvedDispute!.updated_at.toISOString(),
+        },
+        order: this.formatOrder(resolvedOrder!),
+      };
+    }, TX_OPTIONS);
   }
 }

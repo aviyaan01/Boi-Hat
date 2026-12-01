@@ -193,14 +193,16 @@ export class OrdersController {
       throw new BadRequestException('The 48-hour buyer protection dispute window has expired.');
     }
 
-    const updated = await this.ordersRepo.raiseDispute(
+    const result = await this.ordersRepo.raiseDispute(
       id,
       req.user.id,
       body.reason || 'Buyer raised a dispute',
+      body.evidence || [],
     );
     return {
       message: 'Dispute submitted successfully. Admin mediation in progress.',
-      order: updated,
+      dispute: result.dispute,
+      order: result.order,
     };
   }
 }

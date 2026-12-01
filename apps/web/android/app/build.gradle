@@ -1,5 +1,31 @@
 apply plugin: 'com.android.application'
 
+def keystorePropertiesFile = rootProject.file('key.properties')
+def keystoreProperties = new Properties()
+def hasValidKeystore = false
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+    def storePath = keystoreProperties.getProperty('storeFile')?.trim()
+    hasValidKeystore = storePath &&
+        keystoreProperties.getProperty('storePassword') &&
+        keystoreProperties.getProperty('keyAlias') &&
+        keystoreProperties.getProperty('keyPassword') &&
+        file(storePath).exists()
+}
+
+gradle.taskGraph.whenReady { taskGraph ->
+    def isReleaseTask = taskGraph.allTasks.any {
+        it.name.toLowerCase().contains('release') &&
+            (it.name.toLowerCase().contains('assemble') || it.name.toLowerCase().contains('bundle'))
+    }
+    if (isReleaseTask && !hasValidKeystore) {
+        throw new GradleException(
+            'FATAL: Capacitor Android release build requires a real signing keystore configured in android/key.properties ' +
+                '(storeFile, storePassword, keyAlias, keyPassword). Debug key signing is forbidden for release builds.'
+        )
+    }
+}
+
 android {
     namespace = "com.boihat.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -16,8 +42,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (hasValidKeystore) {
+                storeFile file(keystoreProperties.getProperty('storeFile'))
+                storePassword keystoreProperties.getProperty('storePassword')
+                keyAlias keystoreProperties.getProperty('keyAlias')
+                keyPassword keystoreProperties.getProperty('keyPassword')
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

@@ -1,8 +1,13 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { UserProfile, Role } from '@boi-hat/shared-types';
-import { fetchApi } from './api';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { UserProfile } from '@boi-hat/shared-types';
+import {
+  fetchApi,
+  onAccessTokenChange,
+  refreshAccessToken,
+  setAccessToken,
+} from './api';
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -25,39 +30,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
   useEffect(() => {
-    const savedToken = localStorage.getItem('boi_hat_access_token');
-    if (savedToken) {
-      setToken(savedToken);
-      fetchProfile(savedToken);
-    } else {
+    return onAccessTokenChange((nextToken) => {
+      setToken(nextToken);
+      if (!nextToken) {
+        setUser(null);
+      }
+    });
+  }, []);
+
+  const fetchProfile = useCallback(async () => {
+    try {
+      const res = await fetchApi<UserProfile>('/users/me');
+      if (res.success && res.data) {
+        setUser(res.data);
+      } else {
+        setAccessToken(null);
+        setUser(null);
+      }
+    } catch {
+      setAccessToken(null);
+      setUser(null);
+    } finally {
       setIsLoading(false);
     }
   }, []);
 
-  const fetchProfile = async (currentToken: string) => {
-    try {
-      const res = await fetchApi<UserProfile>('/users/me', {
-        headers: { Authorization: `Bearer ${currentToken}` },
-      });
-      if (res.success && res.data) {
-        setUser(res.data);
-      } else {
-        localStorage.removeItem('boi_hat_access_token');
-        setUser(null);
-        setToken(null);
+  // Bootstrap session from httpOnly refresh cookie (no localStorage access token)
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const refreshed = await refreshAccessToken();
+        if (!active) return;
+        if (refreshed) {
+          await fetchProfile();
+        } else {
+          setIsLoading(false);
+        }
+      } catch {
+        if (active) setIsLoading(false);
       }
-    } catch (e) {
-      localStorage.removeItem('boi_hat_access_token');
-      setUser(null);
-      setToken(null);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    })();
+    return () => {
+      active = false;
+    };
+  }, [fetchProfile]);
 
   const loginWithToken = (newToken: string, newUser: UserProfile) => {
-    localStorage.setItem('boi_hat_access_token', newToken);
-    setToken(newToken);
+    setAccessToken(newToken);
     setUser(newUser);
     setIsAuthModalOpen(false);
   };
@@ -65,16 +85,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = async () => {
     try {
       await fetchApi('/auth/logout', { method: 'POST' });
-    } catch (e) {}
-    localStorage.removeItem('boi_hat_access_token');
+    } catch {}
+    setAccessToken(null);
     setUser(null);
-    setToken(null);
   };
 
   const refreshProfile = async () => {
-    if (token) {
-      await fetchProfile(token);
-    }
+    await fetchProfile();
   };
 
   return (
@@ -101,4 +118,3 @@ export function useAuth() {
   if (!ctx) throw new Error('useAuth must be used within AuthProvider');
   return ctx;
 }
-

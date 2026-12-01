@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { CommonModule } from './common/common.module';
+import { ScheduledJobsService } from './common/scheduled-jobs.service';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { CategoriesModule } from './modules/categories/categories.module';
@@ -22,6 +24,7 @@ import { StorageModule } from './modules/storage/storage.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    ScheduleModule.forRoot(),
     CommonModule,
     HealthModule,
     StorageModule,
@@ -41,6 +44,7 @@ import { StorageModule } from './modules/storage/storage.module';
     CouriersModule,
     MerchantsModule,
   ],
+  providers: [ScheduledJobsService],
 })
 export class AppModule {}
 

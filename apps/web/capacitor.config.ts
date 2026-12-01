@@ -1,21 +1,22 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
+const serverUrl = process.env.CAPACITOR_SERVER_URL?.trim();
+
 const config: CapacitorConfig = {
   appId: 'com.boihat.app',
   appName: 'Boi-Hat',
   webDir: 'public',
-  server: {
-    // Live Deployed URL (replace with your Vercel/Railway URL when deployed):
-    // url: 'https://boi-hat.vercel.app',
-    
-    // Local Wi-Fi testing (runs directly from your PC to your phone on the same Wi-Fi):
-    url: 'http://192.168.0.106:3000',
-    cleartext: true,
-  },
+  ...(serverUrl
+    ? {
+        server: {
+          url: serverUrl,
+          cleartext: false,
+        },
+      }
+    : {}),
   android: {
-    allowMixedContent: true,
+    allowMixedContent: false,
   },
 };
 
 export default config;
-

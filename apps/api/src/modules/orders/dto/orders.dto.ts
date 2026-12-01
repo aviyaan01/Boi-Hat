@@ -1,4 +1,12 @@
-import { IsEnum, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 import { CourierProvider, OrderStatus, PaymentMethod } from '@boi-hat/shared-types';
 
 export class CreateOrderDto {
@@ -40,4 +48,10 @@ export class RaiseDisputeDto {
   @IsString()
   @MaxLength(1000)
   reason: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  evidence?: string[];
 }

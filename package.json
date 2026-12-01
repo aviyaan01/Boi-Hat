@@ -23,9 +23,5 @@
   },
   "devDependencies": {
     "typescript": "^5.9.3"
-  },
-  "dependencies": {
-    "@neon/config": "^1.14.1",
-    "@neon/env": "^2.1.4"
   }
 }

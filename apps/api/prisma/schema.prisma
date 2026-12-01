@@ -568,6 +568,7 @@ model Dispute {
   raised_by        String
   raiser           User          @relation("RaisedDisputes", fields: [raised_by], references: [id], onDelete: Cascade)
   reason           String
+  evidence         String[]      @default([])
   status           DisputeStatus @default(open)
   resolution_notes String?
   admin_id         String?

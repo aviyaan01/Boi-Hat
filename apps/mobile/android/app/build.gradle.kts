@@ -1,5 +1,6 @@
 import java.util.Properties
 import java.io.FileInputStream
+import org.gradle.api.GradleException
 
 plugins {
     id("com.android.application")
@@ -9,12 +10,33 @@ plugins {
 
 val keystorePropertiesFile = rootProject.file("key.properties")
 val keystoreProperties = Properties()
-if (keystorePropertiesFile.exists()) {
+val hasValidKeystore = if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+    val storePath = keystoreProperties.getProperty("storeFile")?.trim()
+    !storePath.isNullOrEmpty() &&
+        !keystoreProperties.getProperty("storePassword").isNullOrBlank() &&
+        !keystoreProperties.getProperty("keyAlias").isNullOrBlank() &&
+        !keystoreProperties.getProperty("keyPassword").isNullOrBlank() &&
+        file(storePath).exists()
+} else {
+    false
+}
+
+gradle.taskGraph.whenReady {
+    val isReleaseTask = allTasks.any {
+        it.name.contains("Release", ignoreCase = true) &&
+            (it.name.contains("assemble", ignoreCase = true) || it.name.contains("bundle", ignoreCase = true))
+    }
+    if (isReleaseTask && !hasValidKeystore) {
+        throw GradleException(
+            "FATAL: Android release build requires a real signing keystore configured in android/key.properties " +
+                "(storeFile, storePassword, keyAlias, keyPassword). Debug key signing is forbidden for release builds."
+        )
+    }
 }
 
 android {
-    namespace = "com.boihat.boi_hat_mobile"
+    namespace = "com.boihat.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -24,7 +46,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.boihat.boi_hat_mobile"
+        applicationId = "com.boihat.app"
         minSdk = 26
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -33,23 +55,18 @@ android {
 
     signingConfigs {
         create("release") {
-            if (keystorePropertiesFile.exists()) {
-                keyAlias = keystoreProperties["keyAlias"] as String?
-                keyPassword = keystoreProperties["keyPassword"] as String?
-                storeFile = keystoreProperties["storeFile"]?.let { file(it) }
-                storePassword = keystoreProperties["storePassword"] as String?
+            if (hasValidKeystore) {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
             }
         }
     }
 
     buildTypes {
         release {
-            if (keystorePropertiesFile.exists() && keystoreProperties.containsKey("storeFile")) {
-                signingConfig = signingConfigs.getByName("release")
-            } else {
-                logger.warn("WARNING: key.properties not found. Using debug signing key for release build.")
-                signingConfig = signingConfigs.getByName("debug")
-            }
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

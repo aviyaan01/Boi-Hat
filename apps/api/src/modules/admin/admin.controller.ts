@@ -1,17 +1,24 @@
 import {
   Controller,
   Get,
+  Post,
   Patch,
   Param,
+  Query,
+  Body,
+  Req,
   UseGuards,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma.service';
 import { BooksRepository } from '../books/books.repository';
+import { OrdersRepository } from '../orders/orders.repository';
+import { WalletRepository } from '../wallet/wallet.repository';
 import { JwtAuthGuard } from '../../common/jwt-auth.guard';
 import { RolesGuard } from '../../common/roles.guard';
 import { Roles } from '../../common/roles.decorator';
 import { Role, BookStatus } from '@boi-hat/shared-types';
+import { ResolveDisputeDto } from './dto/admin.dto';
 
 @Controller('admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -20,6 +27,8 @@ export class AdminController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly booksRepo: BooksRepository,
+    private readonly ordersRepo: OrdersRepository,
+    private readonly walletRepo: WalletRepository,
   ) {}
 
   @Get('books/pending')
@@ -39,6 +48,45 @@ export class AdminController {
     const book = await this.booksRepo.setBookStatus(id, BookStatus.REMOVED);
     if (!book) throw new NotFoundException('Book not found');
     return book;
+  }
+
+  @Get('disputes')
+  async getDisputes(@Query('status') status?: string) {
+    return this.ordersRepo.getDisputes(status);
+  }
+
+  @Post('disputes/:id/resolve')
+  async resolveDispute(
+    @Param('id') id: string,
+    @Req() req: any,
+    @Body() body: ResolveDisputeDto,
+  ) {
+    return this.ordersRepo.resolveDispute(
+      id,
+      req.user.id,
+      body.resolution,
+      body.resolution_notes,
+    );
+  }
+
+  @Get('payouts')
+  async getPayouts(@Query('status') status?: string) {
+    return this.walletRepo.getPayoutRequests(status);
+  }
+
+  @Patch('payouts/:id/approve')
+  async approvePayout(@Param('id') id: string) {
+    return this.walletRepo.approvePayout(id);
+  }
+
+  @Patch('payouts/:id/reject')
+  async rejectPayout(@Param('id') id: string) {
+    return this.walletRepo.rejectPayout(id);
+  }
+
+  @Patch('payouts/:id/mark-paid')
+  async markPayoutPaid(@Param('id') id: string) {
+    return this.walletRepo.markPayoutPaid(id);
   }
 
   @Get('reports')
