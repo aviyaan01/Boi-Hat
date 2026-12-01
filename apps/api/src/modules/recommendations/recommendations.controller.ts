@@ -10,12 +10,12 @@ import {
   Req,
   BadRequestException,
 } from '@nestjs/common';
-import { DatabaseService } from '../../common/database.service';
+import { RecommendationsRepository } from './recommendations.repository';
 import { JwtAuthGuard, OptionalJwtAuthGuard } from '../../common/jwt-auth.guard';
 
 @Controller()
 export class RecommendationsController {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(private readonly recRepo: RecommendationsRepository) {}
 
   // 1. Onboarding Preferences (Section 9.1)
   @Post('users/me/preferences/onboarding')
@@ -33,13 +33,13 @@ export class RecommendationsController {
       throw new BadRequestException('অনুগ্রহ করে সর্বনিম্ন ৩টি পছন্দের ক্যাটাগরি নির্বাচন করুন।');
     }
 
-    return this.db.saveOnboardingPreferences(req.user.id, body);
+    return this.recRepo.saveOnboardingPreferences(req.user.id, body);
   }
 
   @Get('users/me/preferences')
   @UseGuards(JwtAuthGuard)
   async getPreferences(@Req() req: any) {
-    return this.db.getUserPreferences(req.user.id);
+    return this.recRepo.getUserPreferences(req.user.id);
   }
 
   // 2. Personalized Feed with Stage 1 Scoring (Section 9.2)
@@ -50,7 +50,7 @@ export class RecommendationsController {
     @Query('limit') limit?: number,
   ) {
     const userId = req.user?.id;
-    return this.db.getPersonalizedFeed(userId, limit ? Number(limit) : 8);
+    return this.recRepo.getPersonalizedFeed(userId, limit ? Number(limit) : 8);
   }
 
   // 3. Behavior Event Logging (Section 9.2 Stage 2)
@@ -66,26 +66,26 @@ export class RecommendationsController {
     },
   ) {
     const userId = req.user?.id || 'anonymous';
-    return this.db.logBehaviorEvent(userId, body.action_type, body.book_id, body.metadata);
+    return this.recRepo.logBehaviorEvent(userId, body.action_type, body.book_id, body.metadata);
   }
 
   // 4. Notifications (Section 9.2 Stage 3 & Section 7)
   @Get('notifications')
   @UseGuards(JwtAuthGuard)
   async getNotifications(@Req() req: any) {
-    return this.db.getNotifications(req.user.id);
+    return this.recRepo.getNotifications(req.user.id);
   }
 
   @Patch('notifications/:id/read')
   @UseGuards(JwtAuthGuard)
   async markRead(@Req() req: any, @Param('id') id: string) {
-    return this.db.markNotificationRead(id, req.user.id);
+    return this.recRepo.markNotificationRead(id, req.user.id);
   }
 
   @Patch('notifications/read-all')
   @UseGuards(JwtAuthGuard)
   async markAllRead(@Req() req: any) {
-    return this.db.markAllNotificationsRead(req.user.id);
+    return this.recRepo.markAllNotificationsRead(req.user.id);
   }
 }
 

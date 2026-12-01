@@ -1,6 +1,9 @@
+import { v4 as uuidv4 } from 'uuid';
 import { AuthService } from './auth.service';
-import { DatabaseService } from '../../common/database.service';
+import { AuthRepository } from './auth.repository';
+import { UsersRepository } from '../users/users.repository';
 import { PrismaService } from '../../common/prisma.service';
+import { createTestPrismaService } from '../../test/test-db.helper';
 import { EmailService } from '../email/email.service';
 import { BrevoEmailProvider } from '../email/brevo-email.provider';
 import { JwtService } from '@nestjs/jwt';
@@ -9,32 +12,57 @@ import {
   BadRequestException,
   ConflictException,
   HttpException,
-  HttpStatus,
 } from '@nestjs/common';
 
 describe('AuthService (Email-Verified Account System)', () => {
   let authService: AuthService;
-  let db: DatabaseService;
+  let prisma: PrismaService;
+  let usersRepo: UsersRepository;
+  let authRepo: AuthRepository;
   let jwtService: JwtService;
   let configService: ConfigService;
   let emailService: EmailService;
 
-  beforeEach(async () => {
+  const runSuffix = uuidv4().slice(0, 6);
+  const createdEmails: string[] = [];
+  const createdIps: string[] = [];
+
+  function uniqueIp(tag: string) {
+    const ip = `10.${runSuffix}.${tag}`;
+    createdIps.push(ip);
+    return ip;
+  }
+
+  function uniqueEmail(prefix: string) {
+    const email = `${prefix}.${runSuffix}@test.boihat.local`;
+    createdEmails.push(email.toLowerCase());
+    return email;
+  }
+
+  function uniqueUsername(prefix: string) {
+    return `${prefix}_${runSuffix}`.slice(0, 20);
+  }
+
+  let existingAdminEmail: string;
+  let existingAdminUsername: string;
+  let existingSellerEmail: string;
+  let existingSellerUsername: string;
+
+  beforeAll(async () => {
     process.env.NODE_ENV = 'development';
     process.env.ALLOW_DEV_CODE = 'true';
 
-    const prisma = new PrismaService();
-    prisma.isConnected = false;
-    db = new DatabaseService(prisma);
-    await db.onModuleInit();
+    prisma = await createTestPrismaService();
+    usersRepo = new UsersRepository(prisma);
+    authRepo = new AuthRepository(prisma);
 
     jwtService = new JwtService();
     configService = new ConfigService({
       NODE_ENV: 'development',
       ALLOW_DEV_CODE: 'true',
-      OTP_DEV_MODE: 'true',
-      JWT_ACCESS_SECRET: 'test_access_secret_2026',
-      JWT_REFRESH_SECRET: 'test_refresh_secret_2026',
+      OTP_DEV_MODE: 'false',
+      JWT_ACCESS_SECRET: 'test_access_secret_minimum_32_characters_2026',
+      JWT_REFRESH_SECRET: 'test_refresh_secret_minimum_32_characters_2026',
     });
 
     const mockBrevo = new BrevoEmailProvider(configService);
@@ -42,50 +70,101 @@ describe('AuthService (Email-Verified Account System)', () => {
     emailService.onModuleInit();
     jest.spyOn(emailService, 'sendVerificationCode').mockResolvedValue(true);
 
-    authService = new AuthService(db, jwtService, configService, emailService);
-  });
+    authService = new AuthService(usersRepo, authRepo, jwtService, configService, emailService);
 
-  // ==========================================================================
-  // 1. Username Availability Tests
-  // ==========================================================================
+    existingAdminEmail = uniqueEmail('existing_admin');
+    existingAdminUsername = uniqueUsername('adm');
+    existingSellerEmail = uniqueEmail('existing_seller');
+    existingSellerUsername = uniqueUsername('slr');
+
+    await prisma.user.createMany({
+      data: [
+        {
+          id: `u-auth-adm-${runSuffix}`,
+          email: existingAdminEmail,
+          username: existingAdminUsername,
+          name: 'Existing Admin',
+          role: 'admin',
+          email_verified_at: new Date(),
+        },
+        {
+          id: `u-auth-slr-${runSuffix}`,
+          email: existingSellerEmail,
+          username: existingSellerUsername,
+          name: 'Existing Seller',
+          role: 'seller',
+          email_verified_at: new Date(),
+        },
+      ],
+    });
+  }, 30000);
+
+  afterAll(async () => {
+    if (createdEmails.length > 0) {
+      await prisma.emailVerification
+        .deleteMany({ where: { email: { in: createdEmails } } })
+        .catch(() => {});
+      await prisma.user
+        .deleteMany({ where: { email: { in: createdEmails } } })
+        .catch(() => {});
+    }
+    if (createdIps.length > 0) {
+      await prisma.authRateLimit
+        .deleteMany({
+          where: {
+            OR: [
+              { key: { in: createdIps.map((ip) => `rl:ip:${ip}`) } },
+              { key: { in: createdIps.map((ip) => `rl:uname:${ip}`) } },
+              { key: { in: createdEmails.map((e) => `rl:email:${e}`) } },
+            ],
+          },
+        })
+        .catch(() => {});
+    }
+    await prisma.$disconnect();
+  }, 30000);
+
   describe('Username Availability', () => {
     it('should return available: true for a valid unused username', async () => {
-      const res = await authService.checkUsernameAvailable('novel_reader99', '127.0.0.1');
+      const uname = uniqueUsername('novel');
+      const res = await authService.checkUsernameAvailable(uname, uniqueIp('u1'));
       expect(res.available).toBe(true);
-      expect(res.username).toBe('novel_reader99');
+      expect(res.username).toBe(uname);
     });
 
     it('should reject usernames shorter than 3 or longer than 20 characters', async () => {
-      const shortRes = await authService.checkUsernameAvailable('ab', '127.0.0.1');
+      const shortRes = await authService.checkUsernameAvailable('ab', uniqueIp('u2'));
       expect(shortRes.available).toBe(false);
 
-      const longRes = await authService.checkUsernameAvailable('a_very_long_username_exceeding_twenty', '127.0.0.1');
+      const longRes = await authService.checkUsernameAvailable(
+        'a_very_long_username_exceeding_twenty',
+        uniqueIp('u3'),
+      );
       expect(longRes.available).toBe(false);
     });
 
     it('should reject usernames that do not start with a letter', async () => {
-      const res = await authService.checkUsernameAvailable('123reader', '127.0.0.1');
+      const res = await authService.checkUsernameAvailable('123reader', uniqueIp('u4'));
       expect(res.available).toBe(false);
       expect(res.message).toContain('ইংরেজি অক্ষর দিয়ে শুরু');
     });
 
     it('should reject consecutive dots or underscores', async () => {
-      const dotRes = await authService.checkUsernameAvailable('user..name', '127.0.0.1');
+      const dotRes = await authService.checkUsernameAvailable('user..name', uniqueIp('u5'));
       expect(dotRes.available).toBe(false);
 
-      const underscoreRes = await authService.checkUsernameAvailable('user__name', '127.0.0.1');
+      const underscoreRes = await authService.checkUsernameAvailable('user__name', uniqueIp('u6'));
       expect(underscoreRes.available).toBe(false);
     });
 
     it('should block reserved system usernames', async () => {
-      const res = await authService.checkUsernameAvailable('admin', '127.0.0.1');
+      const res = await authService.checkUsernameAvailable('admin', uniqueIp('u7'));
       expect(res.available).toBe(false);
       expect(res.message).toContain('সংরক্ষিত');
     });
 
-    it('should return available: false with 2-3 suggestions when username is taken', async () => {
-      // Seed username 'boihat_admin' is already taken
-      const res = await authService.checkUsernameAvailable('boihat_admin', '127.0.0.1');
+    it('should return available: false with suggestions when username is taken', async () => {
+      const res = await authService.checkUsernameAvailable(existingAdminUsername, uniqueIp('u8'));
       expect(res.available).toBe(false);
       expect(res.suggestions).toBeDefined();
       expect(res.suggestions!.length).toBeGreaterThanOrEqual(1);
@@ -93,18 +172,15 @@ describe('AuthService (Email-Verified Account System)', () => {
     });
   });
 
-  // ==========================================================================
-  // 2. Signup Flow & Code Verification Tests
-  // ==========================================================================
   describe('Signup Flow', () => {
     it('should send code and include dev_code when NODE_ENV=development and ALLOW_DEV_CODE=true', async () => {
       const res = await authService.requestSignupCode(
         {
           name: 'Rahim Uddin (রহিম উদ্দিন)',
-          username: 'rahim_reader',
-          email: 'rahim.new@example.com',
+          username: uniqueUsername('rahim'),
+          email: uniqueEmail('rahim'),
         },
-        '10.0.0.1',
+        uniqueIp('s1'),
       );
 
       expect(res.expires_in_seconds).toBe(300);
@@ -115,21 +191,23 @@ describe('AuthService (Email-Verified Account System)', () => {
 
     it('should NOT include dev_code when ALLOW_DEV_CODE is false', async () => {
       process.env.ALLOW_DEV_CODE = 'false';
+      process.env.OTP_DEV_MODE = 'false';
       const prodConfig = new ConfigService({
         NODE_ENV: 'development',
         ALLOW_DEV_CODE: 'false',
-        JWT_ACCESS_SECRET: 'secret',
-        JWT_REFRESH_SECRET: 'secret',
+        OTP_DEV_MODE: 'false',
+        JWT_ACCESS_SECRET: 'test_access_secret_minimum_32_characters_2026',
+        JWT_REFRESH_SECRET: 'test_refresh_secret_minimum_32_characters_2026',
       });
-      const prodAuth = new AuthService(db, jwtService, prodConfig, emailService);
+      const prodAuth = new AuthService(usersRepo, authRepo, jwtService, prodConfig, emailService);
 
       const res = await prodAuth.requestSignupCode(
         {
           name: 'Karim Rahman',
-          username: 'karim_reader',
-          email: 'karim.new@example.com',
+          username: uniqueUsername('karim'),
+          email: uniqueEmail('karim'),
         },
-        '10.0.0.2',
+        uniqueIp('s2'),
       );
 
       expect(res.dev_code).toBeUndefined();
@@ -137,55 +215,50 @@ describe('AuthService (Email-Verified Account System)', () => {
     });
 
     it('should verify code, create user with lowercase unique fields, and return JWT tokens', async () => {
+      const uname = uniqueUsername('anika');
+      const emailLower = uniqueEmail('anika');
       const signupRes = await authService.requestSignupCode(
         {
           name: 'Anika Tabassum',
-          username: 'anika_books',
-          email: 'Anika.Tabassum@Example.COM',
+          username: uname,
+          email: emailLower.toUpperCase(),
         },
-        '10.0.0.3',
+        uniqueIp('s3'),
       );
 
-      const code = signupRes.dev_code!;
       const verifyRes = await authService.verifySignupCode({
-        email: 'anika.tabassum@example.com',
-        code,
+        email: emailLower,
+        code: signupRes.dev_code!,
       });
 
       expect(verifyRes.isNewUser).toBe(true);
       expect(verifyRes.user.name).toBe('Anika Tabassum');
-      expect(verifyRes.user.username).toBe('anika_books');
-      expect(verifyRes.user.email).toBe('anika.tabassum@example.com');
+      expect(verifyRes.user.username).toBe(uname);
+      expect(verifyRes.user.email).toBe(emailLower);
       expect(verifyRes.accessToken).toBeDefined();
       expect(verifyRes.refreshToken).toBeDefined();
 
-      // Ensure user is now registered in DB
-      const stored = await db.getUserByEmail('anika.tabassum@example.com');
+      const stored = await usersRepo.getUserByEmail(emailLower);
       expect(stored).toBeDefined();
       expect(stored!.email_verified_at).toBeDefined();
     });
 
     it('should enforce 60-second resend cooldown per email', async () => {
-      const email = 'cooldown.test@example.com';
-      await authService.requestSignupCode(
-        { name: 'Cooldown User', username: 'cooldown_user', email },
-        '10.0.0.4',
-      );
+      const email = uniqueEmail('cooldown');
+      const uname = uniqueUsername('cool');
+      const ip = uniqueIp('s4');
+      await authService.requestSignupCode({ name: 'Cooldown User', username: uname, email }, ip);
 
-      // Attempting to send again immediately should trigger 429
       await expect(
-        authService.requestSignupCode(
-          { name: 'Cooldown User', username: 'cooldown_user', email },
-          '10.0.0.4',
-        ),
+        authService.requestSignupCode({ name: 'Cooldown User', username: uname, email }, ip),
       ).rejects.toThrow(HttpException);
     });
 
     it('should reject invalid verification code and increment attempts', async () => {
-      const email = 'attempt.test@example.com';
+      const email = uniqueEmail('attempt');
       await authService.requestSignupCode(
-        { name: 'Attempt User', username: 'attempt_user', email },
-        '10.0.0.5',
+        { name: 'Attempt User', username: uniqueUsername('att'), email },
+        uniqueIp('s5'),
       );
 
       await expect(
@@ -194,37 +267,37 @@ describe('AuthService (Email-Verified Account System)', () => {
     });
 
     it('should lock and invalidate code after 5 consecutive wrong attempts', async () => {
-      const email = 'maxattempts.test@example.com';
+      const email = uniqueEmail('maxatt');
       const res = await authService.requestSignupCode(
-        { name: 'Max Attempts User', username: 'max_attempts_user', email },
-        '10.0.0.6',
+        { name: 'Max Attempts User', username: uniqueUsername('maxa'), email },
+        uniqueIp('s6'),
       );
       const validCode = res.dev_code!;
 
-      // 5 wrong attempts
       for (let i = 0; i < 5; i++) {
         try {
           await authService.verifySignupCode({ email, code: '999999' });
         } catch (_) {}
       }
 
-      // Even providing the valid code now should fail because max attempts was reached
       await expect(
         authService.verifySignupCode({ email, code: validCode }),
       ).rejects.toThrow(BadRequestException);
     });
 
     it('should reject expired verification code (>5 minutes)', async () => {
-      const email = 'expiry.test@example.com';
+      const email = uniqueEmail('expiry');
       const res = await authService.requestSignupCode(
-        { name: 'Expiry User', username: 'expiry_user', email },
-        '10.0.0.7',
+        { name: 'Expiry User', username: uniqueUsername('exp'), email },
+        uniqueIp('s7'),
       );
       const code = res.dev_code!;
 
-      // Manually backdate the verification in DB
-      const active = await db.findActiveVerification(email, 'signup');
-      active.expires_at = new Date(Date.now() - 1000).toISOString();
+      const active = await authRepo.findActiveVerification(email, 'signup');
+      await prisma.emailVerification.update({
+        where: { id: active!.id },
+        data: { expires_at: new Date(Date.now() - 1000) },
+      });
 
       await expect(
         authService.verifySignupCode({ email, code }),
@@ -232,64 +305,64 @@ describe('AuthService (Email-Verified Account System)', () => {
     });
 
     it('should prevent signup if email is already registered', async () => {
-      // Seed user admin@boihat.com already exists
       await expect(
         authService.requestSignupCode(
-          { name: 'Fake Admin', username: 'fake_admin', email: 'admin@boihat.com' },
-          '10.0.0.8',
+          { name: 'Fake Admin', username: uniqueUsername('fkadm'), email: existingAdminEmail },
+          uniqueIp('s8'),
         ),
       ).rejects.toThrow(ConflictException);
     });
 
     it('should prevent signup if username is already taken', async () => {
-      // Seed username 'tanvir_seller' already exists
       await expect(
         authService.requestSignupCode(
-          { name: 'Tanvir Clone', username: 'tanvir_seller', email: 'tanvir.clone@example.com' },
-          '10.0.0.9',
+          { name: 'Seller Clone', username: existingSellerUsername, email: uniqueEmail('clone') },
+          uniqueIp('s9'),
         ),
       ).rejects.toThrow(ConflictException);
     });
   });
 
-  // ==========================================================================
-  // 3. Race Condition & Concurrency Tests
-  // ==========================================================================
   describe('Race Condition & Concurrency Safety', () => {
     it('should handle race condition when two requests attempt to register identical username concurrently', async () => {
+      const racingUname = uniqueUsername('raceu');
+      const email1 = uniqueEmail('raceu1');
+      const email2 = uniqueEmail('raceu2');
+
       const results = await Promise.allSettled([
-        db.createUserFromVerification({
+        usersRepo.createUserFromVerification({
           name: 'Concurrent User 1',
-          username: 'racing_username',
-          email: 'race1@example.com',
+          username: racingUname,
+          email: email1,
         }),
-        db.createUserFromVerification({
+        usersRepo.createUserFromVerification({
           name: 'Concurrent User 2',
-          username: 'RACING_USERNAME', // case-insensitive duplicate
-          email: 'race2@example.com',
+          username: racingUname.toUpperCase(),
+          email: email2,
         }),
       ]);
 
       const fulfilled = results.filter((r) => r.status === 'fulfilled');
       const rejected = results.filter((r) => r.status === 'rejected');
 
-      // Exactly 1 must succeed and exactly 1 must fail with ConflictException (409)
       expect(fulfilled).toHaveLength(1);
       expect(rejected).toHaveLength(1);
       expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(ConflictException);
     });
 
     it('should handle race condition when two requests attempt to register identical email concurrently', async () => {
+      const racingEmail = uniqueEmail('racee');
+
       const results = await Promise.allSettled([
-        db.createUserFromVerification({
+        usersRepo.createUserFromVerification({
           name: 'Concurrent Email 1',
-          username: 'unique_user_a',
-          email: 'racing_email@example.com',
+          username: uniqueUsername('uniq1'),
+          email: racingEmail,
         }),
-        db.createUserFromVerification({
+        usersRepo.createUserFromVerification({
           name: 'Concurrent Email 2',
-          username: 'unique_user_b',
-          email: 'RACING_EMAIL@EXAMPLE.COM',
+          username: uniqueUsername('uniq2'),
+          email: racingEmail.toUpperCase(),
         }),
       ]);
 
@@ -302,63 +375,64 @@ describe('AuthService (Email-Verified Account System)', () => {
     });
   });
 
-  // ==========================================================================
-  // 4. Login Flow & Account Enumeration Prevention
-  // ==========================================================================
   describe('Login Flow', () => {
     it('should return identical generic response when user does NOT exist', async () => {
       const res = await authService.requestLoginCode(
-        { identifier: 'nonexistent.user@example.com' },
-        '10.0.0.10',
+        { identifier: `nonexistent.${runSuffix}@example.com` },
+        uniqueIp('l1'),
       );
 
       expect(res.message).toContain('যদি এই ইমেইল বা ইউজারনেমে কোনো অ্যাকাউন্ট থাকে');
       expect(res.expires_in_seconds).toBe(300);
       expect(res.resend_cooldown_seconds).toBe(60);
-      // Must NOT include dev_code for non-existent account
       expect(res.dev_code).toBeUndefined();
     });
 
     it('should return generic response and dispatch code when user exists (by email or username)', async () => {
-      // 1. By email
       const emailRes = await authService.requestLoginCode(
-        { identifier: 'admin@boihat.com' },
-        '10.0.0.11',
+        { identifier: existingAdminEmail },
+        uniqueIp('l2'),
       );
       expect(emailRes.message).toContain('যদি এই ইমেইল বা ইউজারনেমে কোনো অ্যাকাউন্ট থাকে');
       expect(emailRes.dev_code).toBeDefined();
 
-      // 2. By username (testing another user account to verify username resolution independently)
       const usernameRes = await authService.requestLoginCode(
-        { identifier: 'farhana_seller' },
-        '10.0.0.12',
+        { identifier: existingSellerUsername },
+        uniqueIp('l3'),
       );
       expect(usernameRes.message).toContain('যদি এই ইমেইল বা ইউজারনেমে কোনো অ্যাকাউন্ট থাকে');
       expect(usernameRes.dev_code).toBeDefined();
     });
 
     it('should verify login code and return user with access and refresh tokens', async () => {
-      const reqRes = await authService.requestLoginCode(
-        { identifier: 'tanvir@example.com' },
-        '10.0.0.13',
-      );
-      const code = reqRes.dev_code!;
+      const loginEmail = uniqueEmail('login_ok');
+      await prisma.user.create({
+        data: {
+          id: `u-auth-lok-${runSuffix}`,
+          email: loginEmail,
+          username: uniqueUsername('lok'),
+          name: 'Login User',
+          role: 'buyer',
+          email_verified_at: new Date(),
+        },
+      });
 
+      const reqRes = await authService.requestLoginCode(
+        { identifier: loginEmail },
+        uniqueIp('l4'),
+      );
       const verifyRes = await authService.verifyLoginCode({
-        identifier: 'tanvir@example.com',
-        code,
+        identifier: loginEmail,
+        code: reqRes.dev_code!,
       });
 
       expect(verifyRes.isNewUser).toBe(false);
-      expect(verifyRes.user.email).toBe('tanvir@example.com');
+      expect(verifyRes.user.email).toBe(loginEmail);
       expect(verifyRes.accessToken).toBeDefined();
       expect(verifyRes.refreshToken).toBeDefined();
     });
   });
 
-  // ==========================================================================
-  // 5. Production Environment Safety
-  // ==========================================================================
   describe('Production Environment Guard', () => {
     it('should refuse to start EmailService in production if Brevo API key is missing', () => {
       process.env.NODE_ENV = 'production';
@@ -376,28 +450,6 @@ describe('AuthService (Email-Verified Account System)', () => {
       );
 
       process.env.NODE_ENV = 'development';
-    });
-  });
-
-  // ==========================================================================
-  // 6. Legacy Phone OTP Compatibility (Retained)
-  // ==========================================================================
-  describe('Legacy Phone OTP Compatibility', () => {
-    it('should generate a 6-digit OTP for Bangladeshi phone numbers', async () => {
-      const res = await authService.requestOtp('01755555555');
-      expect(res.phone).toBe('+8801755555555');
-      expect(res.dev_otp).toHaveLength(6);
-    });
-
-    it('should verify phone OTP and return tokens', async () => {
-      const phone = '01799999999';
-      const otpRes = await authService.requestOtp(phone);
-      const code = otpRes.dev_otp as string;
-
-      const verifyRes = await authService.verifyOtp(phone, code);
-      expect(verifyRes.user.phone).toBe('+8801799999999');
-      expect(verifyRes.accessToken).toBeDefined();
-      expect(verifyRes.refreshToken).toBeDefined();
     });
   });
 });

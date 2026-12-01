@@ -7,39 +7,34 @@ import {
   Param,
   UseGuards,
   Req,
+  HttpCode,
+  HttpStatus,
   NotFoundException,
   ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
-import { DatabaseService } from '../../common/database.service';
+import { OrdersRepository } from './orders.repository';
+import { BooksRepository } from '../books/books.repository';
 import { JwtAuthGuard } from '../../common/jwt-auth.guard';
 import { OrderStatus, PaymentMethod, Role } from '@boi-hat/shared-types';
+import { CreateOrderDto, RaiseDisputeDto, UpdateOrderStatusDto } from './dto/orders.dto';
 
 @Controller('orders')
 @UseGuards(JwtAuthGuard)
 export class OrdersController {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly ordersRepo: OrdersRepository,
+    private readonly booksRepo: BooksRepository,
+  ) {}
 
   @Get('my')
   async getMyOrders(@Req() req: any) {
-    return this.db.getOrdersForUser(req.user.id);
+    return this.ordersRepo.getOrdersForUser(req.user.id);
   }
 
   @Post()
-  async createOrder(
-    @Req() req: any,
-    @Body()
-    body: {
-      book_id: string;
-      delivery_address: string;
-      payment_method?: PaymentMethod;
-    },
-  ) {
-    if (!body.book_id || !body.delivery_address) {
-      throw new BadRequestException('book_id and delivery_address are required');
-    }
-
-    const book = await this.db.getBookById(body.book_id);
+  async createOrder(@Req() req: any, @Body() body: CreateOrderDto) {
+    const book = await this.booksRepo.getBookById(body.book_id);
     if (!book) {
       throw new NotFoundException('Book not found');
     }
@@ -48,12 +43,14 @@ export class OrdersController {
       throw new BadRequestException('You cannot purchase your own listed book.');
     }
 
-    const order = await this.db.createOrder({
+    const order = await this.ordersRepo.createOrder({
       buyer_id: req.user.id,
       seller_id: book.seller_id,
       book_id: book.id,
       delivery_address: body.delivery_address,
+      delivery_city: body.delivery_city,
       payment_method: body.payment_method || PaymentMethod.COD,
+      courier_provider: body.courier_provider,
     });
 
     return order;
@@ -61,12 +58,11 @@ export class OrdersController {
 
   @Get(':id')
   async getOrderById(@Param('id') id: string, @Req() req: any) {
-    const order = await this.db.getOrderById(id);
+    const order = await this.ordersRepo.getOrderById(id);
     if (!order) {
       throw new NotFoundException('Order not found');
     }
 
-    // Access check: only buyer, seller, or admin can view order
     if (
       order.buyer_id !== req.user.id &&
       order.seller_id !== req.user.id &&
@@ -82,9 +78,9 @@ export class OrdersController {
   async updateStatus(
     @Param('id') id: string,
     @Req() req: any,
-    @Body() body: { status: OrderStatus; courier_tracking_id?: string },
+    @Body() body: UpdateOrderStatusDto,
   ) {
-    const order = await this.db.getOrderById(id);
+    const order = await this.ordersRepo.getOrderById(id);
     if (!order) {
       throw new NotFoundException('Order not found');
     }
@@ -97,20 +93,79 @@ export class OrdersController {
       throw new ForbiddenException('Permission denied');
     }
 
-    // Enforce valid status progression:
-    // Seller: pending -> confirmed -> shipped
-    // Buyer / Admin: shipped -> delivered
-    if (isSeller && !isAdmin) {
-      if (
-        body.status !== OrderStatus.CONFIRMED &&
-        body.status !== OrderStatus.SHIPPED &&
-        body.status !== OrderStatus.CANCELLED
-      ) {
-        throw new BadRequestException('Seller may only confirm, ship, or cancel order.');
+    const currentStatus = order.order_status as OrderStatus;
+    const nextStatus = body.status;
+
+    // DELIVERED may ONLY be set by a verified courier webhook or admin
+    if (nextStatus === OrderStatus.DELIVERED && !isAdmin) {
+      throw new ForbiddenException(
+        'DELIVERED status may only be set by a verified courier webhook or admin.',
+      );
+    }
+
+    if (!isAdmin) {
+      if (isBuyer && !isSeller) {
+        // Buyer may only cancel before shipping (confirm receipt uses POST /orders/:id/confirm-receipt)
+        if (nextStatus !== OrderStatus.CANCELLED) {
+          throw new ForbiddenException('Buyer may only cancel an order before shipping.');
+        }
+        if (currentStatus !== OrderStatus.PENDING && currentStatus !== OrderStatus.CONFIRMED) {
+          throw new BadRequestException('Order cannot be cancelled once it has been shipped.');
+        }
+      } else if (isSeller) {
+        if (
+          nextStatus !== OrderStatus.CONFIRMED &&
+          nextStatus !== OrderStatus.SHIPPED &&
+          nextStatus !== OrderStatus.CANCELLED
+        ) {
+          throw new ForbiddenException('Seller may only confirm, ship, or cancel an order.');
+        }
+        if (nextStatus === OrderStatus.CONFIRMED && currentStatus !== OrderStatus.PENDING) {
+          throw new BadRequestException('Only pending orders can be confirmed.');
+        }
+        if (
+          nextStatus === OrderStatus.SHIPPED &&
+          currentStatus !== OrderStatus.PENDING &&
+          currentStatus !== OrderStatus.CONFIRMED
+        ) {
+          throw new BadRequestException('Only pending or confirmed orders can be marked shipped.');
+        }
+        if (
+          nextStatus === OrderStatus.CANCELLED &&
+          currentStatus !== OrderStatus.PENDING &&
+          currentStatus !== OrderStatus.CONFIRMED
+        ) {
+          throw new BadRequestException('Order cannot be cancelled after shipping.');
+        }
       }
     }
 
-    const updated = await this.db.updateOrderStatus(id, body.status, body.courier_tracking_id);
+    const updated = await this.ordersRepo.updateOrderStatus(
+      id,
+      nextStatus,
+      body.courier_tracking_id,
+      isAdmin && nextStatus === OrderStatus.DELIVERED ? { verifiedSource: 'admin' } : undefined,
+    );
+    return updated;
+  }
+
+  @Post(':id/confirm-receipt')
+  @HttpCode(HttpStatus.OK)
+  async confirmReceipt(@Param('id') id: string, @Req() req: any) {
+    const order = await this.ordersRepo.getOrderById(id);
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+    if (order.buyer_id !== req.user.id) {
+      throw new ForbiddenException('Only the buyer can confirm receipt of this order.');
+    }
+    if (order.order_status !== OrderStatus.DELIVERED) {
+      throw new BadRequestException('Receipt can only be confirmed after the order is delivered.');
+    }
+
+    const updated = await this.ordersRepo.updateOrder(id, {
+      buyer_confirmed_at: order.buyer_confirmed_at || new Date().toISOString(),
+    });
     return updated;
   }
 
@@ -118,9 +173,9 @@ export class OrdersController {
   async raiseDispute(
     @Param('id') id: string,
     @Req() req: any,
-    @Body() body: { reason: string },
+    @Body() body: RaiseDisputeDto,
   ) {
-    const order = await this.db.getOrderById(id);
+    const order = await this.ordersRepo.getOrderById(id);
     if (!order) {
       throw new NotFoundException('Order not found');
     }
@@ -133,17 +188,19 @@ export class OrdersController {
       throw new BadRequestException('Dispute can only be opened after delivery.');
     }
 
-    // Check 48h dispute window
     const now = new Date();
     if (order.dispute_window_expires_at && now > new Date(order.dispute_window_expires_at)) {
       throw new BadRequestException('The 48-hour buyer protection dispute window has expired.');
     }
 
-    const updated = await this.db.updateOrderStatus(id, OrderStatus.DISPUTED);
+    const updated = await this.ordersRepo.raiseDispute(
+      id,
+      req.user.id,
+      body.reason || 'Buyer raised a dispute',
+    );
     return {
       message: 'Dispute submitted successfully. Admin mediation in progress.',
       order: updated,
     };
   }
 }
-

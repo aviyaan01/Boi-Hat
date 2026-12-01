@@ -1,5 +1,6 @@
 import {
   IsNotEmpty,
+  IsOptional,
   IsString,
   IsEmail,
   Length,
@@ -69,25 +70,8 @@ export class LoginVerifyCodeDto {
   code: string;
 }
 
-// Backward compatibility for phone OTP
-export class RequestOtpDto {
-  @IsNotEmpty()
-  @IsString()
-  phone: string;
-}
-
-export class VerifyOtpDto {
-  @IsNotEmpty()
-  @IsString()
-  phone: string;
-
-  @IsNotEmpty()
-  @IsString()
-  @Length(4, 6)
-  code: string;
-}
-
 export class RefreshTokenDto {
+  @IsOptional()
   @IsString()
   refreshToken?: string;
 }

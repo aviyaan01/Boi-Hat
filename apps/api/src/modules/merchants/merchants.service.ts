@@ -1,5 +1,5 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
-import { DatabaseService } from '../../common/database.service';
+import { MerchantsRepository } from './merchants.repository';
 import {
   BookCondition,
   BulkImportPreviewResponse,
@@ -9,7 +9,7 @@ import {
 
 @Injectable()
 export class MerchantsService {
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(private readonly merchantsRepo: MerchantsRepository) {}
 
   generateCsvTemplate(): string {
     const headers = [
@@ -256,10 +256,10 @@ export class MerchantsService {
       throw new BadRequestException('আমদানি করার মতো কোনো বইয়ের তথ্য পাওয়া যায়নি');
     }
 
-    const shop = await this.databaseService.getShopByUserId(userId);
+    const shop = await this.merchantsRepo.getShopByUserId(userId);
     const shopId = shop ? shop.id : null;
 
-    const res = await this.databaseService.bulkCreateBooks(userId, shopId, items);
+    const res = await this.merchantsRepo.bulkCreateBooks(userId, shopId, items);
 
     return {
       imported_count: res.imported_count,
@@ -270,13 +270,13 @@ export class MerchantsService {
   }
 
   async getAllShops() {
-    return this.databaseService.getAllShops();
+    return this.merchantsRepo.getAllShops();
   }
 
   async getShopDetails(shopId: string) {
-    const shop = await this.databaseService.getShopById(shopId);
+    const shop = await this.merchantsRepo.getShopById(shopId);
     if (!shop) throw new NotFoundException('দোকান পাওয়া যায়নি');
-    const listings = await this.databaseService.getBooksByShopId(shop.id);
+    const listings = await this.merchantsRepo.getBooksByShopId(shop.id);
     return {
       shop,
       listings,
@@ -284,7 +284,7 @@ export class MerchantsService {
   }
 
   async getMyStore(userId: string) {
-    const shop = await this.databaseService.getShopByUserId(userId);
+    const shop = await this.merchantsRepo.getShopByUserId(userId);
     if (!shop) {
       return {
         has_shop: false,
@@ -292,7 +292,7 @@ export class MerchantsService {
         listings: [],
       };
     }
-    const listings = await this.databaseService.getBooksByShopId(shop.id);
+    const listings = await this.merchantsRepo.getBooksByShopId(shop.id);
     return {
       has_shop: true,
       shop,
@@ -301,36 +301,7 @@ export class MerchantsService {
   }
 
   async updateMyStore(userId: string, data: any) {
-    let shop = await this.databaseService.getShopByUserId(userId);
-    if (!shop) {
-      // Auto-create shop for seller if not yet created
-      const all = await this.databaseService.getAllShops();
-      const newShop = {
-        id: `shop-uuid-${Date.now()}`,
-        user_id: userId,
-        name: data.name || 'আমার বই বিতান',
-        logo_url: data.logo_url || null,
-        cover_url: null,
-        trade_license_number: data.trade_license_number || 'PENDING',
-        trade_license_doc_url: null,
-        address: data.address || 'নীলক্ষেত ইসলামিয়া মার্কেট, ঢাকা',
-        map_lat: 23.7334,
-        map_lng: 90.3854,
-        contact_phone: data.contact_phone || '+8801700000000',
-        is_verified: true,
-        slug: (data.name || 'shop')
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .slice(0, 30),
-        subscription_plan: 'merchant_standard',
-        subscription_expires_at: null,
-        created_at: new Date().toISOString(),
-      };
-      (this.databaseService as any).shops.push(newShop);
-      return newShop;
-    }
-
-    return this.databaseService.updateShop(shop.id, data);
+    return this.merchantsRepo.createOrUpdateShopForUser(userId, data);
   }
 
   // --- CSV Line Parser (respects quoted commas) ---

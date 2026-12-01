@@ -1,27 +1,88 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { v4 as uuidv4 } from 'uuid';
 import { WalletController } from './wallet.controller';
-import { DatabaseService } from '../../common/database.service';
+import { WalletRepository } from './wallet.repository';
+import { OrdersRepository } from '../orders/orders.repository';
 import { CommonModule } from '../../common/common.module';
+import { PrismaService } from '../../common/prisma.service';
+import { createTestPrismaService } from '../../test/test-db.helper';
 import { ConfigModule } from '@nestjs/config';
-import { OrderStatus, PayoutMethod, PayoutStatus } from '@boi-hat/shared-types';
+import {
+  BookCondition,
+  BookStatus,
+  OrderStatus,
+  PayoutMethod,
+  PayoutStatus,
+} from '@boi-hat/shared-types';
 
 describe('Seller Wallet & 48h Dispute Escrow (Phase 3)', () => {
   let controller: WalletController;
-  let db: DatabaseService;
+  let prisma: PrismaService;
+  let walletRepo: WalletRepository;
+  let ordersRepo: OrdersRepository;
+  let seller: { id: string; email: string; name: string };
+  let buyerId: string;
+  const createdBookIds: string[] = [];
 
-  beforeEach(async () => {
+  async function createBook(price = 310) {
+    const id = `b-wal-${uuidv4()}`;
+    const book = await prisma.book.create({
+      data: {
+        id,
+        seller_id: seller.id,
+        title_en: 'Wallet Test Book',
+        title_bn: 'ওয়ালেট টেস্ট বই',
+        description: 'Test book for wallet escrow',
+        condition: BookCondition.GOOD as any,
+        price,
+        stock_count: 1,
+        status: BookStatus.ACTIVE as any,
+      },
+    });
+    createdBookIds.push(book.id);
+    return book;
+  }
+
+  beforeAll(async () => {
+    prisma = await createTestPrismaService();
+
     const module: TestingModule = await Test.createTestingModule({
       imports: [ConfigModule.forRoot({ isGlobal: true }), CommonModule],
       controllers: [WalletController],
-    }).compile();
+    })
+      .overrideProvider(PrismaService)
+      .useValue(prisma)
+      .compile();
 
     controller = module.get<WalletController>(WalletController);
-    db = module.get<DatabaseService>(DatabaseService);
-    await db.onModuleInit();
-  });
+    walletRepo = module.get<WalletRepository>(WalletRepository);
+    ordersRepo = module.get<OrdersRepository>(OrdersRepository);
+
+    const suffix = uuidv4().slice(0, 8);
+    seller = {
+      id: `u-wal-seller-${suffix}`,
+      email: `u-wal-seller-${suffix}@test.local`,
+      name: 'Wallet Seller',
+    };
+    buyerId = `u-wal-buyer-${suffix}`;
+
+    await prisma.user.createMany({
+      data: [
+        { id: seller.id, email: seller.email, name: seller.name, role: 'seller' },
+        { id: buyerId, email: `${buyerId}@test.local`, name: 'Wallet Buyer', role: 'buyer' },
+      ],
+    });
+  }, 30000);
+
+  afterAll(async () => {
+    if (createdBookIds.length > 0) {
+      await prisma.book.deleteMany({ where: { id: { in: createdBookIds } } }).catch(() => {});
+    }
+    await prisma.user.deleteMany({ where: { id: { in: [seller.id, buyerId] } } }).catch(() => {});
+    await prisma.$disconnect();
+  }, 30000);
 
   it('should return seller wallet summary with balances and transactions', async () => {
-    const seller = (await db.getUserByPhone('+8801711111111'))!;
     const summary = await controller.getWallet({ user: seller });
 
     expect(summary).toBeDefined();
@@ -32,43 +93,43 @@ describe('Seller Wallet & 48h Dispute Escrow (Phase 3)', () => {
   });
 
   it('should credit pending balance when an order is marked DELIVERED', async () => {
-    const seller = (await db.getUserByPhone('+8801711111111'))!;
-    const beforeWallet = await db.getOrCreateWallet(seller.id);
+    const beforeWallet = await walletRepo.getOrCreateWallet(seller.id);
     const initialPending = beforeWallet.pending_balance;
+    const book = await createBook(330);
 
-    // Create and deliver an order
-    const order = await db.createOrder({
-      buyer_id: 'buyer-user-uuid-1',
+    const order = await ordersRepo.createOrder({
+      buyer_id: buyerId,
       seller_id: seller.id,
-      book_id: 'book-uuid-10',
+      book_id: book.id,
       delivery_address: 'Mirpur-10, Dhaka',
     });
 
-    await db.updateOrderStatus(order.id, OrderStatus.DELIVERED);
+    await ordersRepo.updateOrderStatus(order.id, OrderStatus.DELIVERED, undefined, {
+      verifiedSource: 'courier_webhook',
+    });
 
-    const afterWallet = await db.getOrCreateWallet(seller.id);
+    const afterWallet = await walletRepo.getOrCreateWallet(seller.id);
     expect(afterWallet.pending_balance).toBe(initialPending + order.price);
   });
 
   it('should release pending balance to available balance when 48h dispute window expires', async () => {
-    const seller = (await db.getUserByPhone('+8801711111111'))!;
     const beforeSummary = await controller.getWallet({ user: seller });
+    const book = await createBook(290);
 
-    // Create an order delivered 3 days ago (window expired)
-    const order = await db.createOrder({
-      buyer_id: 'buyer-user-uuid-1',
+    const order = await ordersRepo.createOrder({
+      buyer_id: buyerId,
       seller_id: seller.id,
-      book_id: 'book-uuid-11',
+      book_id: book.id,
       delivery_address: 'Dhanmondi, Dhaka',
     });
 
-    await db.updateOrderStatus(order.id, OrderStatus.DELIVERED);
-    await db.updateOrder(order.id, {
-      dispute_window_expires_at: new Date(Date.now() - 3600000).toISOString(), // 1 hour ago
-      escrow_released: false,
+    await ordersRepo.updateOrderStatus(order.id, OrderStatus.DELIVERED, undefined, {
+      verifiedSource: 'courier_webhook',
+    });
+    await ordersRepo.updateOrder(order.id, {
+      dispute_window_expires_at: new Date(Date.now() - 3600000),
     });
 
-    // Release pending funds
     const releaseRes = await controller.releasePendingFunds();
     expect(releaseRes.releasedCount).toBeGreaterThanOrEqual(1);
 
@@ -77,9 +138,11 @@ describe('Seller Wallet & 48h Dispute Escrow (Phase 3)', () => {
   });
 
   it('should allow valid payout request and deduct from available balance', async () => {
-    const seller = (await db.getUserByPhone('+8801711111111'))!;
-    const wallet = await db.getOrCreateWallet(seller.id);
-    wallet.available_balance = 500;
+    const wallet = await walletRepo.getOrCreateWallet(seller.id);
+    await prisma.sellerWallet.update({
+      where: { id: wallet.id },
+      data: { available_balance: 500 },
+    });
 
     const payout = await controller.requestPayout(
       { user: seller },
@@ -93,13 +156,12 @@ describe('Seller Wallet & 48h Dispute Escrow (Phase 3)', () => {
     expect(payout.id).toBeDefined();
     expect(payout.amount).toBe(250);
     expect(payout.status).toBe(PayoutStatus.PENDING);
-    expect(wallet.available_balance).toBe(250);
+
+    const updatedWallet = await walletRepo.getOrCreateWallet(seller.id);
+    expect(updatedWallet.available_balance).toBe(250);
   });
 
   it('should reject payout request below minimum threshold (৳100) or exceeding balance', async () => {
-    const seller = (await db.getUserByPhone('+8801711111111'))!;
-
-    // Below 100
     await expect(
       controller.requestPayout(
         { user: seller },
@@ -111,7 +173,6 @@ describe('Seller Wallet & 48h Dispute Escrow (Phase 3)', () => {
       ),
     ).rejects.toThrow();
 
-    // Exceeding balance
     await expect(
       controller.requestPayout(
         { user: seller },

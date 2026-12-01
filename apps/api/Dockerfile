@@ -26,5 +26,5 @@ COPY --from=builder /app/apps/api ./apps/api
 
 EXPOSE 4000
 
-CMD ["sh", "-c", "cd apps/api && npx prisma db push --skip-generate && npm run prisma:seed && npm run start:prod"]
-
+# Production startup: ONLY apply versioned Prisma migrations and start the API.
+CMD ["sh", "-c", "cd apps/api && npx prisma migrate deploy && npm run start:prod"]

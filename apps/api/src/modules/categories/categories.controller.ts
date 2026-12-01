@@ -8,7 +8,7 @@ import {
   Param,
   UseGuards,
 } from '@nestjs/common';
-import { DatabaseService } from '../../common/database.service';
+import { CategoriesRepository } from './categories.repository';
 import { JwtAuthGuard } from '../../common/jwt-auth.guard';
 import { RolesGuard } from '../../common/roles.guard';
 import { Roles } from '../../common/roles.decorator';
@@ -16,11 +16,11 @@ import { Role } from '@boi-hat/shared-types';
 
 @Controller()
 export class CategoriesController {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(private readonly categoriesRepo: CategoriesRepository) {}
 
   @Get('categories/tree')
   async getCategoryTree() {
-    return this.db.getCategoriesTree();
+    return this.categoriesRepo.getCategoriesTree();
   }
 
   @Post('admin/categories')
@@ -36,21 +36,20 @@ export class CategoriesController {
       slug?: string;
     },
   ) {
-    return this.db.createCategory(body);
+    return this.categoriesRepo.createCategory(body);
   }
 
   @Patch('admin/categories/:id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN)
   async updateCategory(@Param('id') id: string, @Body() body: any) {
-    return this.db.updateCategory(id, body);
+    return this.categoriesRepo.updateCategory(id, body);
   }
 
   @Delete('admin/categories/:id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN)
   async deleteCategory(@Param('id') id: string) {
-    return this.db.deleteCategory(id);
+    return this.categoriesRepo.deleteCategory(id);
   }
 }
-

@@ -8,6 +8,8 @@ import {
   UseGuards,
   Req,
   Headers,
+  ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../../common/jwt-auth.guard';
 import { CouriersService } from './couriers.service';
@@ -16,6 +18,7 @@ import {
   CourierProvider,
   CourierParcelStatus,
   WeightBucket,
+  Role,
 } from '@boi-hat/shared-types';
 
 @Controller('couriers')
@@ -72,9 +75,11 @@ export class CouriersController {
     return this.couriersService.handleWebhook(provider, payload, headers);
   }
 
-  // Dev simulation endpoint
+  // Dev-only admin simulation endpoint (disabled in production)
+  @UseGuards(JwtAuthGuard)
   @Post('mock/simulate')
   async simulateCourierEvent(
+    @Req() req: any,
     @Body()
     body: {
       tracking_id: string;
@@ -83,6 +88,12 @@ export class CouriersController {
       notes?: string;
     },
   ) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new NotFoundException('Endpoint not available');
+    }
+    if (req.user?.role !== Role.ADMIN) {
+      throw new ForbiddenException('Only admins may invoke courier simulation');
+    }
     return this.couriersService.simulateCourierEvent(
       body.tracking_id,
       body.status,
@@ -91,4 +102,3 @@ export class CouriersController {
     );
   }
 }
-

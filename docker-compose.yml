@@ -64,9 +64,9 @@ services:
       MEILISEARCH_HOST: http://meilisearch:7700
       MEILISEARCH_API_KEY: ${MEILISEARCH_API_KEY:-masterKey123}
       PORT: 4000
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-super_secret_jwt_access_key_dhaka_boi_hat_2026}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-super_secret_jwt_refresh_key_dhaka_boi_hat_2026}
-      OTP_DEV_MODE: ${OTP_DEV_MODE:-true}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+      OTP_DEV_MODE: ${OTP_DEV_MODE:-false}
       NODE_ENV: development
     depends_on:
       postgres:

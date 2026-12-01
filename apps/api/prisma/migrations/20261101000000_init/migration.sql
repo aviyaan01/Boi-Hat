@@ -2,7 +2,7 @@
 CREATE TYPE "Role" AS ENUM ('buyer', 'seller', 'merchant', 'admin');
 
 -- CreateEnum
-CREATE TYPE "SubscriptionPlan" AS ENUM ('free', 'basic', 'pro', 'premium');
+CREATE TYPE "SubscriptionPlan" AS ENUM ('free', 'basic', 'merchant_standard', 'pro', 'premium');
 
 -- CreateEnum
 CREATE TYPE "BookCondition" AS ENUM ('new', 'like_new', 'good', 'acceptable');
@@ -66,8 +66,6 @@ CREATE TABLE "users" (
     "is_phone_verified" BOOLEAN NOT NULL DEFAULT false,
     "email_verified_at" TIMESTAMP(3),
     "is_banned" BOOLEAN NOT NULL DEFAULT false,
-    "otp_code" TEXT,
-    "otp_expires_at" TIMESTAMP(3),
     "token_version" INTEGER NOT NULL DEFAULT 1,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
@@ -331,7 +329,10 @@ CREATE TABLE "orders" (
     "courier_provider" TEXT,
     "courier_tracking_id" TEXT,
     "delivered_at" TIMESTAMP(3),
+    "buyer_confirmed_at" TIMESTAMP(3),
     "dispute_window_expires_at" TIMESTAMP(3),
+    "escrow_credited" BOOLEAN NOT NULL DEFAULT false,
+    "escrow_released" BOOLEAN NOT NULL DEFAULT false,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
 
@@ -339,12 +340,38 @@ CREATE TABLE "orders" (
 );
 
 -- CreateTable
-CREATE TABLE "payments" (
+CREATE TABLE "courier_parcels" (
     "id" TEXT NOT NULL,
     "order_id" TEXT NOT NULL,
+    "courier_provider" TEXT NOT NULL,
+    "consignment_id" TEXT NOT NULL,
+    "tracking_id" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'pending_pickup',
+    "delivery_fee" INTEGER NOT NULL DEFAULT 60,
+    "amount_to_collect" INTEGER NOT NULL DEFAULT 0,
+    "recipient_name" TEXT NOT NULL,
+    "recipient_phone" TEXT NOT NULL,
+    "recipient_address" TEXT NOT NULL,
+    "recipient_city" TEXT NOT NULL DEFAULT 'Dhaka',
+    "recipient_area" TEXT,
+    "timeline" JSONB NOT NULL DEFAULT '[]',
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "courier_parcels_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "payments" (
+    "id" TEXT NOT NULL,
+    "user_id" TEXT,
+    "order_id" TEXT,
+    "book_id" TEXT,
+    "ad_package" "FeaturedPackage",
     "provider" TEXT NOT NULL,
     "provider_transaction_id" TEXT,
     "amount" INTEGER NOT NULL,
+    "currency" TEXT NOT NULL DEFAULT 'BDT',
     "status" TEXT NOT NULL,
     "raw_payload" JSONB,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -366,11 +393,28 @@ CREATE TABLE "seller_wallets" (
 );
 
 -- CreateTable
+CREATE TABLE "wallet_transactions" (
+    "id" TEXT NOT NULL,
+    "wallet_id" TEXT NOT NULL,
+    "amount" INTEGER NOT NULL,
+    "type" TEXT NOT NULL,
+    "reference_id" TEXT,
+    "idempotency_key" TEXT,
+    "description" TEXT NOT NULL,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "wallet_transactions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "payout_requests" (
     "id" TEXT NOT NULL,
     "wallet_id" TEXT NOT NULL,
     "amount" INTEGER NOT NULL,
     "method" "PayoutMethod" NOT NULL DEFAULT 'bkash',
+    "account_number" TEXT NOT NULL DEFAULT '',
+    "bank_name" TEXT,
+    "branch_name" TEXT,
     "status" "PayoutStatus" NOT NULL DEFAULT 'pending',
     "requested_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "processed_at" TIMESTAMP(3),
@@ -497,10 +541,28 @@ CREATE UNIQUE INDEX "wishlists_user_id_book_id_key" ON "wishlists"("user_id", "b
 CREATE UNIQUE INDEX "conversations_buyer_id_seller_id_book_id_key" ON "conversations"("buyer_id", "seller_id", "book_id");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "courier_parcels_tracking_id_key" ON "courier_parcels"("tracking_id");
+
+-- CreateIndex
+CREATE INDEX "courier_parcels_order_id_idx" ON "courier_parcels"("order_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "payments_provider_transaction_id_key" ON "payments"("provider_transaction_id");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "seller_wallets_user_id_key" ON "seller_wallets"("user_id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "seller_wallets_shop_id_key" ON "seller_wallets"("shop_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "wallet_transactions_idempotency_key_key" ON "wallet_transactions"("idempotency_key");
+
+-- CreateIndex
+CREATE INDEX "wallet_transactions_wallet_id_created_at_idx" ON "wallet_transactions"("wallet_id", "created_at");
+
+-- CreateIndex
+CREATE INDEX "wallet_transactions_reference_id_type_idx" ON "wallet_transactions"("reference_id", "type");
 
 -- AddForeignKey
 ALTER TABLE "shops" ADD CONSTRAINT "shops_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -575,6 +637,9 @@ ALTER TABLE "orders" ADD CONSTRAINT "orders_seller_id_fkey" FOREIGN KEY ("seller
 ALTER TABLE "orders" ADD CONSTRAINT "orders_book_id_fkey" FOREIGN KEY ("book_id") REFERENCES "books"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "courier_parcels" ADD CONSTRAINT "courier_parcels_order_id_fkey" FOREIGN KEY ("order_id") REFERENCES "orders"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "payments" ADD CONSTRAINT "payments_order_id_fkey" FOREIGN KEY ("order_id") REFERENCES "orders"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -582,6 +647,9 @@ ALTER TABLE "seller_wallets" ADD CONSTRAINT "seller_wallets_user_id_fkey" FOREIG
 
 -- AddForeignKey
 ALTER TABLE "seller_wallets" ADD CONSTRAINT "seller_wallets_shop_id_fkey" FOREIGN KEY ("shop_id") REFERENCES "shops"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "wallet_transactions" ADD CONSTRAINT "wallet_transactions_wallet_id_fkey" FOREIGN KEY ("wallet_id") REFERENCES "seller_wallets"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "payout_requests" ADD CONSTRAINT "payout_requests_wallet_id_fkey" FOREIGN KEY ("wallet_id") REFERENCES "seller_wallets"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -613,8 +681,3 @@ ALTER TABLE "notifications" ADD CONSTRAINT "notifications_user_id_fkey" FOREIGN 
 -- AddForeignKey
 ALTER TABLE "reports" ADD CONSTRAINT "reports_reporter_id_fkey" FOREIGN KEY ("reporter_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
-
-
--- Custom indexes for case-insensitive username and email uniqueness
-CREATE UNIQUE INDEX IF NOT EXISTS "users_username_lower_idx" ON "users" (LOWER("username"));
-CREATE UNIQUE INDEX IF NOT EXISTS "users_email_lower_idx" ON "users" (LOWER("email"));

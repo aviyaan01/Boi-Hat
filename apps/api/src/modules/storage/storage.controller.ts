@@ -4,13 +4,17 @@ import {
   UploadedFile,
   UploadedFiles,
   UseInterceptors,
+  UseGuards,
   BadRequestException,
-  Query,
 } from '@nestjs/common';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { StorageService } from './storage.service';
+import { JwtAuthGuard } from '../../common/jwt-auth.guard';
+
+const DEFAULT_UPLOAD_FOLDER = 'boihat/books';
 
 @Controller('uploads')
+@UseGuards(JwtAuthGuard)
 export class StorageController {
   constructor(private readonly storageService: StorageService) {}
 
@@ -20,14 +24,12 @@ export class StorageController {
       limits: { fileSize: 5 * 1024 * 1024 },
     }),
   )
-  async uploadSingle(
-    @UploadedFile() file: Express.Multer.File,
-    @Query('folder') folder = 'boihat/books',
-  ) {
+  async uploadSingle(@UploadedFile() file: Express.Multer.File) {
     if (!file) {
       throw new BadRequestException('No file uploaded');
     }
-    return this.storageService.uploadImage(file, folder);
+    // Always use fixed whitelisted folder; ignore any client-supplied folder parameter
+    return this.storageService.uploadImage(file, DEFAULT_UPLOAD_FOLDER);
   }
 
   @Post('images')
@@ -36,10 +38,7 @@ export class StorageController {
       limits: { fileSize: 5 * 1024 * 1024 },
     }),
   )
-  async uploadMultiple(
-    @UploadedFiles() files: Express.Multer.File[],
-    @Query('folder') folder = 'boihat/books',
-  ) {
+  async uploadMultiple(@UploadedFiles() files: Express.Multer.File[]) {
     if (!files || files.length === 0) {
       throw new BadRequestException('No files uploaded');
     }
@@ -48,7 +47,7 @@ export class StorageController {
     }
 
     const results = await Promise.all(
-      files.map((file) => this.storageService.uploadImage(file, folder)),
+      files.map((file) => this.storageService.uploadImage(file, DEFAULT_UPLOAD_FOLDER)),
     );
 
     return {

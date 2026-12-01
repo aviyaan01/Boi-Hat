@@ -13,23 +13,23 @@ import {
   ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
-import { DatabaseService } from '../../common/database.service';
+import { BooksRepository } from './books.repository';
 import { JwtAuthGuard } from '../../common/jwt-auth.guard';
-import { CreateBookDto } from './dto/book.dto';
-import { BookFilterQuery, Role, BookStatus } from '@boi-hat/shared-types';
+import { CreateBookDto, UpdateBookDto } from './dto/book.dto';
+import { BookFilterQuery, Role } from '@boi-hat/shared-types';
 
 @Controller()
 export class BooksController {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(private readonly booksRepo: BooksRepository) {}
 
   @Get('books')
   async getBooks(@Query() query: BookFilterQuery) {
-    return this.db.getBooks(query);
+    return this.booksRepo.getBooks(query);
   }
 
   @Get('books/:id')
   async getBookById(@Param('id') id: string) {
-    const book = await this.db.getBookById(id);
+    const book = await this.booksRepo.getBookById(id);
     if (!book) {
       throw new NotFoundException('Book not found');
     }
@@ -46,7 +46,7 @@ export class BooksController {
       );
     }
 
-    const created = await this.db.createBook({
+    const created = await this.booksRepo.createBook({
       ...dto,
       seller_id: req.user.id,
     });
@@ -56,8 +56,8 @@ export class BooksController {
 
   @Patch('books/:id')
   @UseGuards(JwtAuthGuard)
-  async updateBook(@Param('id') id: string, @Req() req: any, @Body() body: any) {
-    const book = await this.db.getBookById(id);
+  async updateBook(@Param('id') id: string, @Req() req: any, @Body() dto: UpdateBookDto) {
+    const book = await this.booksRepo.getBookById(id);
     if (!book) {
       throw new NotFoundException('Book not found');
     }
@@ -67,14 +67,40 @@ export class BooksController {
       throw new ForbiddenException('You do not have permission to modify this listing');
     }
 
-    const updated = await this.db.updateBook(id, body);
+    // Strictly whitelist editable fields (status, seller_id, is_featured are never seller-editable)
+    const allowedUpdate: Record<string, any> = {};
+    const fields: Array<keyof UpdateBookDto> = [
+      'title_en',
+      'title_bn',
+      'author_id',
+      'publisher_id',
+      'category_ids',
+      'description',
+      'condition',
+      'language',
+      'price',
+      'original_price',
+      'edition',
+      'publication_year',
+      'is_rare',
+      'stock_count',
+      'weight_bucket',
+      'images',
+    ];
+    for (const key of fields) {
+      if (dto[key] !== undefined) {
+        allowedUpdate[key] = dto[key];
+      }
+    }
+
+    const updated = await this.booksRepo.updateBook(id, allowedUpdate);
     return updated;
   }
 
   @Delete('books/:id')
   @UseGuards(JwtAuthGuard)
   async deleteBook(@Param('id') id: string, @Req() req: any) {
-    const book = await this.db.getBookById(id);
+    const book = await this.booksRepo.getBookById(id);
     if (!book) {
       throw new NotFoundException('Book not found');
     }
@@ -84,14 +110,13 @@ export class BooksController {
       throw new ForbiddenException('You do not have permission to delete this listing');
     }
 
-    return this.db.deleteBook(id);
+    return this.booksRepo.deleteBook(id);
   }
 
   @Post('books/upload-signature')
   @UseGuards(JwtAuthGuard)
   async getUploadSignature() {
     const timestamp = Math.round(new Date().getTime() / 1000);
-    // In dev mode, return structured signed payload for Cloudinary or direct upload mock
     return {
       timestamp,
       cloudName: process.env.CLOUDINARY_CLOUD_NAME || 'demo',
@@ -103,7 +128,7 @@ export class BooksController {
 
   @Get('authors/search')
   async searchAuthors(@Query('q') q: string) {
-    return this.db.searchAuthors(q || '');
+    return this.booksRepo.searchAuthors(q || '');
   }
 
   @Post('authors/request-new')
@@ -114,12 +139,11 @@ export class BooksController {
     if (!body.name_en || !body.name_bn) {
       throw new BadRequestException('Both English and Bengali author names are required.');
     }
-    return this.db.createAuthorRequest(body);
+    return this.booksRepo.createAuthorRequest(body);
   }
 
   @Get('publishers')
   async getPublishers() {
-    return this.db.getPublishers();
+    return this.booksRepo.getPublishers();
   }
 }
-

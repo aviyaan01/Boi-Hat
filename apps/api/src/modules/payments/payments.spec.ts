@@ -1,82 +1,168 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { v4 as uuidv4 } from 'uuid';
 import { PaymentsService } from './payments.service';
-import { DatabaseService } from '../../common/database.service';
 import { SslCommerzProvider } from './sslcommerz.provider';
 import { ConfigModule } from '@nestjs/config';
 import { CommonModule } from '../../common/common.module';
-import { FeaturedPackage, OrderStatus, PaymentStatus } from '@boi-hat/shared-types';
+import { PrismaService } from '../../common/prisma.service';
+import { createTestPrismaService } from '../../test/test-db.helper';
+import { OrdersRepository } from '../orders/orders.repository';
+import { BooksRepository } from '../books/books.repository';
+import {
+  BookCondition,
+  BookStatus,
+  FeaturedPackage,
+  PaymentMethod,
+} from '@boi-hat/shared-types';
 
 describe('PaymentsService (Phase 3)', () => {
   let service: PaymentsService;
-  let db: DatabaseService;
+  let prisma: PrismaService;
+  let ordersRepo: OrdersRepository;
+  let booksRepo: BooksRepository;
+  let sslCommerz: SslCommerzProvider;
+  let sellerId: string;
+  let buyerId: string;
+  const createdBookIds: string[] = [];
 
-  beforeEach(async () => {
+  async function createBook(price = 340) {
+    const id = `b-pay-${uuidv4()}`;
+    const book = await prisma.book.create({
+      data: {
+        id,
+        seller_id: sellerId,
+        title_en: 'Payment Test Book',
+        title_bn: 'পেমেন্ট টেস্ট বই',
+        description: 'Test book for payments',
+        condition: BookCondition.GOOD as any,
+        price,
+        stock_count: 1,
+        status: BookStatus.ACTIVE as any,
+      },
+    });
+    createdBookIds.push(book.id);
+    return book;
+  }
+
+  beforeAll(async () => {
+    prisma = await createTestPrismaService();
+
     const module: TestingModule = await Test.createTestingModule({
       imports: [ConfigModule.forRoot({ isGlobal: true }), CommonModule],
       providers: [PaymentsService, SslCommerzProvider],
-    }).compile();
+    })
+      .overrideProvider(PrismaService)
+      .useValue(prisma)
+      .compile();
 
     service = module.get<PaymentsService>(PaymentsService);
-    db = module.get<DatabaseService>(DatabaseService);
-    await db.onModuleInit();
-  });
+    ordersRepo = module.get<OrdersRepository>(OrdersRepository);
+    booksRepo = module.get<BooksRepository>(BooksRepository);
+    sslCommerz = module.get<SslCommerzProvider>(SslCommerzProvider);
 
-  it('should initialize payment and return transaction ID & gateway URL', async () => {
-    const buyer = (await db.getUserByPhone('+8801733333333'))!;
-    const res = await service.initPayment(buyer.id, {
-      amount: 450,
-      order_id: 'order-demo-1',
+    const suffix = uuidv4().slice(0, 8);
+    sellerId = `u-pay-seller-${suffix}`;
+    buyerId = `u-pay-buyer-${suffix}`;
+    await prisma.user.createMany({
+      data: [
+        { id: sellerId, email: `${sellerId}@test.local`, name: 'Pay Seller', role: 'seller' },
+        { id: buyerId, email: `${buyerId}@test.local`, name: 'Pay Buyer', role: 'buyer' },
+      ],
+    });
+  }, 30000);
+
+  afterAll(async () => {
+    if (createdBookIds.length > 0) {
+      await prisma.book.deleteMany({ where: { id: { in: createdBookIds } } }).catch(() => {});
+    }
+    await prisma.payment.deleteMany({ where: { user_id: { in: [sellerId, buyerId] } } }).catch(() => {});
+    await prisma.user.deleteMany({ where: { id: { in: [sellerId, buyerId] } } }).catch(() => {});
+    await prisma.$disconnect();
+  }, 30000);
+
+  it('should initialize payment with server-computed amount and return transaction ID & gateway URL', async () => {
+    const book = await createBook(350);
+    const order = await ordersRepo.createOrder({
+      buyer_id: buyerId,
+      seller_id: sellerId,
+      book_id: book.id,
+      delivery_address: 'Uttara, Dhaka',
+      payment_method: PaymentMethod.SSLCOMMERZ,
+    });
+
+    const res = await service.initPayment(buyerId, {
+      order_id: order.id,
     });
 
     expect(res).toBeDefined();
     expect(res.payment_id).toBeDefined();
     expect(res.transaction_id).toMatch(/^BH-TXN-/);
     expect(res.gateway_url).toMatch(/mock-gateway|sslcommerz\.com/);
-    expect(res.amount).toBe(450);
+    expect(res.amount).toBe(Number(order.total_amount));
   });
 
-  it('should process SSLCommerz webhook and update order status to paid (idempotently)', async () => {
-    const buyer = (await db.getUserByPhone('+8801733333333'))!;
-    const init = await service.initPayment(buyer.id, {
-      amount: 35,
-      book_id: 'book-uuid-2',
+  it('should process SSLCommerz webhook via server-side validation and activate ad idempotently', async () => {
+    const book = await createBook(250);
+
+    const init = await service.initPayment(sellerId, {
+      book_id: book.id,
       ad_package: FeaturedPackage.FEATURED_5D,
     });
 
-    const webhookPayload = {
+    const validationResponse = {
       tran_id: init.transaction_id,
       val_id: 'VAL-12345',
-      amount: 35,
+      amount: '35',
+      currency: 'BDT',
       status: 'VALID',
       card_type: 'bKash',
     };
 
+    const validateSpy = jest
+      .spyOn(sslCommerz, 'validateOrder')
+      .mockResolvedValue(validationResponse);
+
     // First webhook call
-    const result1 = await service.handleWebhook(webhookPayload);
+    const result1 = await service.handleWebhook({
+      tran_id: init.transaction_id,
+      val_id: 'VAL-12345',
+    });
     expect(result1.success).toBe(true);
     expect(result1.status).toBe('paid');
 
-    const payment = await service.getPaymentByTransactionId(init.transaction_id);
+    const payment = await service.getPaymentByTransactionId(init.transaction_id, sellerId);
     expect(payment.status).toBe('paid');
-    expect(payment.raw_payload).toEqual(webhookPayload);
+    expect(payment.raw_payload).toEqual(validationResponse);
 
     // Book should now be featured
-    const book = await db.getBookById('book-uuid-2');
-    expect(book?.is_featured).toBe(true);
+    const updatedBook = await booksRepo.getBookById(book.id);
+    expect(updatedBook?.is_featured).toBe(true);
 
-    // Second webhook call (idempotent - should not error or double-credit)
-    const result2 = await service.handleWebhook(webhookPayload);
+    // Second webhook call (idempotent - should not error or call validateOrder again)
+    const result2 = await service.handleWebhook({
+      tran_id: init.transaction_id,
+      val_id: 'VAL-12345',
+    });
     expect(result2.status).toBe('paid');
+    expect(validateSpy).toHaveBeenCalledTimes(1);
+    validateSpy.mockRestore();
   });
 
-  it('should handle mock complete simulation correctly', async () => {
-    const buyer = (await db.getUserByPhone('+8801733333333'))!;
-    const init = await service.initPayment(buyer.id, {
-      amount: 200,
-      order_id: 'order-demo-1',
+  it('should handle mock complete simulation correctly for the payment owner', async () => {
+    const book = await createBook(420);
+    const order = await ordersRepo.createOrder({
+      buyer_id: buyerId,
+      seller_id: sellerId,
+      book_id: book.id,
+      delivery_address: 'Uttara, Dhaka',
+      payment_method: PaymentMethod.SSLCOMMERZ,
     });
 
-    const res = await service.handleMockComplete(init.transaction_id, 'paid');
+    const init = await service.initPayment(buyerId, {
+      order_id: order.id,
+    });
+
+    const res = await service.handleMockComplete(buyerId, init.transaction_id, 'paid');
     expect(res.success).toBe(true);
     expect(res.payment?.status).toBe('paid');
   });

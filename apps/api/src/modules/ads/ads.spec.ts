@@ -1,27 +1,89 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { v4 as uuidv4 } from 'uuid';
 import { AdsController } from './ads.controller';
-import { DatabaseService } from '../../common/database.service';
+import { AdsRepository } from './ads.repository';
+import { PrismaService } from '../../common/prisma.service';
+import { createTestPrismaService } from '../../test/test-db.helper';
+import { BooksRepository } from '../books/books.repository';
 import { PaymentsService } from '../payments/payments.service';
 import { SslCommerzProvider } from '../payments/sslcommerz.provider';
 import { CommonModule } from '../../common/common.module';
 import { ConfigModule } from '@nestjs/config';
-import { FeaturedPackage, FeaturedStatus } from '@boi-hat/shared-types';
+import { BookCondition, BookStatus, FeaturedPackage } from '@boi-hat/shared-types';
 
 describe('Ads & Boosting (Phase 3)', () => {
   let controller: AdsController;
-  let db: DatabaseService;
+  let adsRepo: AdsRepository;
+  let prisma: PrismaService;
+  let booksRepo: BooksRepository;
+  let seller: { id: string; email: string; name: string };
+  let buyer: { id: string; email: string; name: string };
+  let testBookId: string;
 
-  beforeEach(async () => {
+  beforeAll(async () => {
+    prisma = await createTestPrismaService();
+
     const module: TestingModule = await Test.createTestingModule({
       imports: [ConfigModule.forRoot({ isGlobal: true }), CommonModule],
       controllers: [AdsController],
       providers: [PaymentsService, SslCommerzProvider],
-    }).compile();
+    })
+      .overrideProvider(PrismaService)
+      .useValue(prisma)
+      .compile();
 
     controller = module.get<AdsController>(AdsController);
-    db = module.get<DatabaseService>(DatabaseService);
-    await db.onModuleInit();
-  });
+    adsRepo = module.get<AdsRepository>(AdsRepository);
+    booksRepo = module.get<BooksRepository>(BooksRepository);
+
+    const suffix = uuidv4().slice(0, 8);
+    seller = {
+      id: `u-ads-seller-${suffix}`,
+      email: `u-ads-seller-${suffix}@test.local`,
+      name: 'Ads Seller',
+    };
+    buyer = {
+      id: `u-ads-buyer-${suffix}`,
+      email: `u-ads-buyer-${suffix}@test.local`,
+      name: 'Ads Buyer',
+    };
+
+    await prisma.user.createMany({
+      data: [
+        { id: seller.id, email: seller.email, name: seller.name, role: 'seller' },
+        { id: buyer.id, email: buyer.email, name: buyer.name, role: 'buyer' },
+      ],
+    });
+
+    const book = await prisma.book.create({
+      data: {
+        id: `b-ads-${uuidv4()}`,
+        seller_id: seller.id,
+        title_en: 'Ads Test Book',
+        title_bn: 'অ্যাডস টেস্ট বই',
+        description: 'Test book for ads',
+        condition: BookCondition.GOOD as any,
+        price: 300,
+        stock_count: 1,
+        status: BookStatus.ACTIVE as any,
+        is_featured: false,
+      },
+    });
+    testBookId = book.id;
+  }, 30000);
+
+  afterAll(async () => {
+    if (testBookId) {
+      await prisma.book.deleteMany({ where: { id: testBookId } }).catch(() => {});
+    }
+    await prisma.payment
+      .deleteMany({ where: { user_id: { in: [seller.id, buyer.id] } } })
+      .catch(() => {});
+    await prisma.user
+      .deleteMany({ where: { id: { in: [seller.id, buyer.id] } } })
+      .catch(() => {});
+    await prisma.$disconnect();
+  }, 30000);
 
   it('should return all predefined ad packages with Section 10.1 pricing', () => {
     const packages = controller.getAdPackages();
@@ -40,52 +102,45 @@ describe('Ads & Boosting (Phase 3)', () => {
     expect(featuredHome?.duration_days).toBe(7);
   });
 
-  it('should allow seller to feature their book and update is_featured flag', async () => {
-    const seller = (await db.getUserByPhone('+8801711111111'))!;
-    const book = (await db.getBooks({ page: 1, limit: 10 })).data.find(
-      (b: any) => b.seller_id === seller.id,
-    )!;
-
+  it('should require payment when seller features their book (no pay_now:false bypass)', async () => {
     const res = await controller.featureBook(
       { user: seller },
-      book.id,
-      { package_type: FeaturedPackage.FEATURED_5D, pay_now: false },
+      testBookId,
+      { package_type: FeaturedPackage.FEATURED_5D },
     );
 
-    expect(res.requires_payment).toBe(false);
-    expect(res.ad?.package_type).toBe(FeaturedPackage.FEATURED_5D);
+    expect(res.requires_payment).toBe(true);
+    expect(res.transaction_id).toBeDefined();
+    expect(res.amount).toBe(35);
 
-    const updated = await db.getBookById(book.id);
-    expect(updated?.is_featured).toBe(true);
+    const updated = await booksRepo.getBookById(testBookId);
+    expect(updated?.is_featured).toBe(false);
   });
 
   it('should reject non-owner trying to feature a book', async () => {
-    const buyer = (await db.getUserByPhone('+8801733333333'))!;
-    const books = (await db.getBooks({ page: 1, limit: 1 })).data;
-    const book = books[0];
-
     await expect(
       controller.featureBook(
         { user: buyer },
-        book.id,
-        { package_type: FeaturedPackage.URGENT_3D, pay_now: false },
+        testBookId,
+        { package_type: FeaturedPackage.URGENT_3D },
       ),
     ).rejects.toThrow();
   });
 
   it('should automatically expire ads whose duration has elapsed', async () => {
-    const seller = (await db.getUserByPhone('+8801711111111'))!;
-    const book = (await db.getBookById('book-uuid-3'))!;
-
-    // Create ad expiring 1 hour ago
-    const ad = await db.createFeaturedAd(seller.id, book.id, FeaturedPackage.URGENT_3D);
-    ad.expires_at = new Date(Date.now() - 3600000).toISOString();
+    const ad = await adsRepo.createFeaturedAd(seller.id, testBookId, FeaturedPackage.URGENT_3D);
+    await prisma.featuredAd.update({
+      where: { id: ad.id },
+      data: { expires_at: new Date(Date.now() - 3600000) },
+    });
 
     const expiryResult = await controller.runExpiryCheck();
     expect(expiryResult.expiredCount).toBeGreaterThanOrEqual(1);
 
-    const checkedAd = (await db.getActiveFeaturedAds(book.id));
+    const checkedAd = await adsRepo.getActiveFeaturedAds(testBookId);
     expect(checkedAd.length).toBe(0);
+
+    const updatedBook = await booksRepo.getBookById(testBookId);
+    expect(updatedBook?.is_featured).toBe(false);
   });
 });
-

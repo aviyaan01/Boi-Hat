@@ -9,10 +9,14 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 const prisma = new PrismaClient();
 
 async function main() {
-  const email = (process.env.ADMIN_EMAIL || 'admin@boihat.com').trim().toLowerCase();
+  const rawEmail = process.env.ADMIN_EMAIL;
+  if (!rawEmail || !rawEmail.trim()) {
+    throw new Error('ADMIN_EMAIL environment variable is required to seed an administrator account.');
+  }
+
+  const email = rawEmail.trim().toLowerCase();
   const username = (process.env.ADMIN_USERNAME || 'boihat_admin').trim().toLowerCase();
   const name = process.env.ADMIN_NAME || 'Boi-Hat System Administrator';
-  const phone = process.env.ADMIN_PHONE || '+8801700000000';
 
   console.log('Seeding / verifying production Administrator account...');
   console.log(`- Username: ${username}`);
@@ -31,10 +35,8 @@ async function main() {
       email,
       username,
       name,
-      phone,
       role: Role.admin,
       status: 'active',
-      is_phone_verified: true,
       email_verified_at: new Date(),
       city: 'Dhaka',
       rating_avg: 5.0,

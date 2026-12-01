@@ -18,6 +18,7 @@ enum Role {
 enum SubscriptionPlan {
   free
   basic
+  merchant_standard
   pro
   premium
 }
@@ -138,8 +139,6 @@ model User {
   is_phone_verified Boolean   @default(false)
   email_verified_at DateTime?
   is_banned         Boolean   @default(false)
-  otp_code          String?
-  otp_expires_at    DateTime?
   token_version     Int       @default(1)
   created_at        DateTime  @default(now())
   updated_at        DateTime  @updatedAt
@@ -456,60 +455,112 @@ model Order {
   courier_provider          String?
   courier_tracking_id       String?
   delivered_at              DateTime?
+  buyer_confirmed_at        DateTime?
   dispute_window_expires_at DateTime?
+  escrow_credited           Boolean       @default(false)
+  escrow_released           Boolean       @default(false)
   created_at                DateTime      @default(now())
   updated_at                DateTime      @updatedAt
 
   payments                  Payment[]
   disputes                  Dispute[]
   reviews                   Review[]
+  courier_parcels           CourierParcel[]
 
   @@map("orders")
 }
 
+model CourierParcel {
+  id                String   @id @default(uuid())
+  order_id          String
+  order             Order    @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  courier_provider  String
+  consignment_id    String
+  tracking_id       String   @unique
+  status            String   @default("pending_pickup")
+  delivery_fee      Int      @default(60)
+  amount_to_collect Int      @default(0)
+  recipient_name    String
+  recipient_phone   String
+  recipient_address String
+  recipient_city    String   @default("Dhaka")
+  recipient_area    String?
+  timeline          Json     @default("[]")
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
+
+  @@index([order_id])
+  @@map("courier_parcels")
+}
+
 model Payment {
-  id                      String   @id @default(uuid())
-  order_id                String
-  order                   Order    @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  id                      String           @id @default(uuid())
+  user_id                 String?
+  order_id                String?
+  order                   Order?           @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  book_id                 String?
+  ad_package              FeaturedPackage?
   provider                String
-  provider_transaction_id String?
+  provider_transaction_id String?          @unique
   amount                  Int
+  currency                String           @default("BDT")
   status                  String
   raw_payload             Json?
-  created_at              DateTime @default(now())
-  updated_at              DateTime @updatedAt
+  created_at              DateTime         @default(now())
+  updated_at              DateTime         @updatedAt
 
   @@map("payments")
 }
 
 model SellerWallet {
-  id                String          @id @default(uuid())
-  user_id           String?         @unique
-  user              User?           @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  shop_id           String?         @unique
-  shop              Shop?           @relation(fields: [shop_id], references: [id], onDelete: Cascade)
-  available_balance Int             @default(0)
-  pending_balance   Int             @default(0)
-  updated_at        DateTime        @updatedAt
+  id                String              @id @default(uuid())
+  user_id           String?             @unique
+  user              User?               @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  shop_id           String?             @unique
+  shop              Shop?               @relation(fields: [shop_id], references: [id], onDelete: Cascade)
+  available_balance Int                 @default(0)
+  pending_balance   Int                 @default(0)
+  updated_at        DateTime            @updatedAt
 
   payout_requests   PayoutRequest[]
+  transactions      WalletTransaction[]
 
   @@map("seller_wallets")
 }
 
+model WalletTransaction {
+  id              String       @id @default(uuid())
+  wallet_id       String
+  wallet          SellerWallet @relation(fields: [wallet_id], references: [id], onDelete: Cascade)
+  amount          Int
+  type            String
+  reference_id    String?
+  idempotency_key String?      @unique
+  description     String
+  created_at      DateTime     @default(now())
+
+  @@index([wallet_id, created_at])
+  @@index([reference_id, type])
+  @@map("wallet_transactions")
+}
+
 model PayoutRequest {
-  id           String       @id @default(uuid())
-  wallet_id    String
-  wallet       SellerWallet @relation(fields: [wallet_id], references: [id], onDelete: Cascade)
-  amount       Int
-  method       PayoutMethod @default(bkash)
-  status       PayoutStatus @default(pending)
-  requested_at DateTime     @default(now())
-  processed_at DateTime?
+  id             String       @id @default(uuid())
+  wallet_id      String
+  wallet         SellerWallet @relation(fields: [wallet_id], references: [id], onDelete: Cascade)
+  amount         Int
+  method         PayoutMethod @default(bkash)
+  account_number String       @default("")
+  bank_name      String?
+  branch_name    String?
+  status         PayoutStatus @default(pending)
+  requested_at   DateTime     @default(now())
+  processed_at   DateTime?
 
   @@map("payout_requests")
 }
 
+/// Buyer protection disputes opened against delivered orders; checked by WalletRepository before releasing escrow.
 model Dispute {
   id               String        @id @default(uuid())
   order_id         String
@@ -573,6 +624,7 @@ model Notification {
   @@map("notifications")
 }
 
+/// User-submitted moderation reports reviewed by administrators via GET /admin/reports.
 model Report {
   id          String       @id @default(uuid())
   reporter_id String

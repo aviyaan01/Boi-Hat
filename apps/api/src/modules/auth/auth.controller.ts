@@ -16,8 +16,6 @@ import {
   SignupVerifyCodeDto,
   LoginRequestCodeDto,
   LoginVerifyCodeDto,
-  RequestOtpDto,
-  VerifyOtpDto,
   RefreshTokenDto,
 } from './dto/auth.dto';
 import { Response, Request } from 'express';
@@ -28,10 +26,8 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   private extractClientIp(req: Request): string {
-    const forwarded = req.headers['x-forwarded-for'];
-    if (typeof forwarded === 'string' && forwarded.length > 0) {
-      return forwarded.split(',')[0].trim();
-    }
+    // Rely on Express req.ip, which respects the app's configured `trust proxy` setting
+    // and never blindly trusts a spoofable X-Forwarded-For header.
     return req.ip || req.socket?.remoteAddress || '127.0.0.1';
   }
 
@@ -129,7 +125,7 @@ export class AuthController {
     @Body() dto: RefreshTokenDto,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const token = req.cookies?.refreshToken || dto.refreshToken;
+    const token = req.cookies?.refreshToken || dto?.refreshToken;
     const tokens = await this.authService.refreshToken(token);
 
     res.cookie('refreshToken', tokens.refreshToken, {
@@ -146,41 +142,9 @@ export class AuthController {
   @Post('logout')
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
-  async logout(@Res({ passthrough: true }) res: Response) {
+  async logout(@Req() req: any, @Res({ passthrough: true }) res: Response) {
+    await this.authService.logout(req.user.id);
     res.clearCookie('refreshToken', { path: '/auth/refresh' });
     return { message: 'Logged out successfully' };
-  }
-
-  // ==========================================================================
-  // Legacy Phone OTP Routes (Retained per instruction #5)
-  // ==========================================================================
-  @Post('otp/request')
-  @HttpCode(HttpStatus.OK)
-  async requestOtp(@Body() dto: RequestOtpDto) {
-    return this.authService.requestOtp(dto.phone);
-  }
-
-  @Post('otp/verify')
-  @HttpCode(HttpStatus.OK)
-  async verifyOtp(
-    @Body() dto: VerifyOtpDto,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    const result = await this.authService.verifyOtp(dto.phone, dto.code);
-
-    res.cookie('refreshToken', result.refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 30 * 24 * 60 * 60 * 1000,
-      path: '/auth/refresh',
-    });
-
-    return {
-      user: result.user,
-      isNewUser: result.isNewUser,
-      accessToken: result.accessToken,
-      refreshToken: result.refreshToken,
-    };
   }
 }

@@ -9,9 +9,9 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { DatabaseService } from '../../common/database.service';
+import { UsersRepository } from '../users/users.repository';
+import { AuthRepository } from './auth.repository';
 import { EmailService } from '../email/email.service';
-import { normalizePhone, isValidBdPhone } from '../../common/phone.utils';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 
@@ -40,20 +40,54 @@ const RESERVED_USERNAMES = new Set([
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
+  private readonly jwtAccessSecret: string;
+  private readonly jwtRefreshSecret: string;
 
   constructor(
-    private readonly db: DatabaseService,
+    private readonly usersRepo: UsersRepository,
+    private readonly authRepo: AuthRepository,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly emailService: EmailService,
-  ) {}
+  ) {
+    const accessSecret =
+      this.configService.get<string>('JWT_ACCESS_SECRET') ||
+      this.configService.get<string>('JWT_SECRET');
+    const refreshSecret = this.configService.get<string>('JWT_REFRESH_SECRET');
+
+    if (!accessSecret || accessSecret.length < 32) {
+      throw new Error(
+        'FATAL: JWT_ACCESS_SECRET (or JWT_SECRET) must be configured and at least 32 characters long.',
+      );
+    }
+    if (!refreshSecret || refreshSecret.length < 32) {
+      throw new Error(
+        'FATAL: JWT_REFRESH_SECRET must be configured and at least 32 characters long.',
+      );
+    }
+
+    this.jwtAccessSecret = accessSecret;
+    this.jwtRefreshSecret = refreshSecret;
+  }
+
+  private shouldReturnDevCode(): boolean {
+    const nodeEnv = this.configService.get<string>('NODE_ENV') ?? process.env.NODE_ENV;
+    if (nodeEnv === 'production') {
+      return false;
+    }
+    const allowDevCode =
+      this.configService.get<string>('ALLOW_DEV_CODE') ?? process.env.ALLOW_DEV_CODE ?? 'false';
+    const otpDevMode =
+      this.configService.get<string>('OTP_DEV_MODE') ?? process.env.OTP_DEV_MODE ?? 'false';
+    return nodeEnv === 'development' && (allowDevCode === 'true' || otpDevMode === 'true');
+  }
 
   // ==========================================================================
   // 1. Live Username Availability
   // ==========================================================================
   async checkUsernameAvailable(rawUsername: string, clientIp: string) {
     // DB-backed rate limit: 60 checks per minute per IP
-    const rl = await this.db.checkAndIncrementRateLimit(`rl:uname:${clientIp}`, 60, 60);
+    const rl = await this.authRepo.checkAndIncrementRateLimit(`rl:uname:${clientIp}`, 60, 60);
     if (!rl.allowed) {
       throw new HttpException(
         `Too many requests. Please wait ${rl.retryAfterSeconds} seconds.`,
@@ -104,7 +138,7 @@ export class AuthService {
       };
     }
 
-    const isTaken = await this.db.isUsernameTaken(username);
+    const isTaken = await this.usersRepo.isUsernameTaken(username);
     if (isTaken) {
       const suggestions: string[] = [];
       const candidates = [
@@ -115,7 +149,7 @@ export class AuthService {
       ];
 
       for (const candidate of candidates) {
-        if (candidate.length <= 20 && !(await this.db.isUsernameTaken(candidate))) {
+        if (candidate.length <= 20 && !(await this.usersRepo.isUsernameTaken(candidate))) {
           suggestions.push(candidate);
           if (suggestions.length >= 3) break;
         }
@@ -162,29 +196,29 @@ export class AuthService {
     }
 
     // Check if email already registered
-    const emailTaken = await this.db.isEmailTaken(lowerEmail);
+    const emailTaken = await this.usersRepo.isEmailTaken(lowerEmail);
     if (emailTaken) {
       throw new ConflictException('ইমেইলটি আগে থেকেই নিবন্ধিত। দয়া করে লগইন করুন (Email already registered. Please log in)');
     }
 
     // Check if username already taken by an active user
-    const usernameTaken = await this.db.getUserByUsername(lowerUsername);
+    const usernameTaken = await this.usersRepo.getUserByUsername(lowerUsername);
     if (usernameTaken) {
       throw new ConflictException('ইউজারনেমটি আগে থেকেই নেওয়া (Username already taken)');
     }
 
     // Rate Limiting in DB:
     // 1. IP rate limit: max 20 requests per hour
-    const ipRl = await this.db.checkAndIncrementRateLimit(`rl:ip:${clientIp}`, 20, 3600);
+    const ipRl = await this.authRepo.checkAndIncrementRateLimit(`rl:ip:${clientIp}`, 20, 3600);
     if (!ipRl.allowed) {
       throw new HttpException(
-        `আইপি থেকে অতিরিক্ত অনুরোধ করা হয়েছে। দয়া করে ${Math.ceil(ipRl.retryAfterSeconds / 60)} মিনিট পর চেষ্টা করুন।`,
+        `আইপি থেকে অতিরিক্ত অনুরোধ করা হয়েছে। দয়া করে ${Math.ceil((ipRl.retryAfterSeconds || 60) / 60)} মিনিট পর চেষ্টা করুন।`,
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
 
     // 2. Email rate limit & 60s resend cooldown: max 5 requests per hour, 60s cooldown
-    const emailRl = await this.db.checkAndIncrementRateLimit(`rl:email:${lowerEmail}`, 5, 3600, 60);
+    const emailRl = await this.authRepo.checkAndIncrementRateLimit(`rl:email:${lowerEmail}`, 5, 3600, 60);
     if (!emailRl.allowed) {
       throw new HttpException(
         `দয়া করে ${emailRl.retryAfterSeconds} সেকেন্ড পর পুনরায় কোড পাঠানোর চেষ্টা করুন।`,
@@ -199,30 +233,28 @@ export class AuthService {
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
     // Store in DB email_verifications table
-    const verificationRecord = await this.db.createEmailVerification({
+    const verificationRecord = await this.authRepo.createEmailVerification({
       email: lowerEmail,
-      codeHash,
+      code_hash: codeHash,
       purpose: 'signup',
-      pendingPayload: {
+      pending_payload: {
         name: cleanName,
         username: lowerUsername,
       },
-      expiresAt,
+      expires_at: expiresAt,
     });
 
     // Send email dispatch with rate-limit rollback on delivery failure
     try {
       await this.emailService.sendVerificationCode(lowerEmail, code, 'signup');
     } catch (err) {
-      await this.db.deleteVerificationById(verificationRecord.id);
-      await this.db.decrementRateLimit(`rl:ip:${clientIp}`);
-      await this.db.decrementRateLimit(`rl:email:${lowerEmail}`);
+      await this.authRepo.deleteVerificationById(verificationRecord.id);
+      await this.authRepo.decrementRateLimit(`rl:ip:${clientIp}`);
+      await this.authRepo.decrementRateLimit(`rl:email:${lowerEmail}`);
       throw err;
     }
 
-    const nodeEnv = this.configService.get<string>('NODE_ENV') ?? process.env.NODE_ENV;
-    const allowDevCode = this.configService.get<string>('ALLOW_DEV_CODE') ?? process.env.ALLOW_DEV_CODE;
-    const shouldIncludeDevCode = nodeEnv === 'development' && allowDevCode === 'true';
+    const shouldIncludeDevCode = this.shouldReturnDevCode();
 
     return {
       message: 'ভেরিফিকেশন কোড আপনার ইমেইলে পাঠানো হয়েছে (Verification code sent to your email)',
@@ -236,41 +268,41 @@ export class AuthService {
     const lowerEmail = (dto.email || '').trim().toLowerCase();
     const code = (dto.code || '').trim();
 
-    const verification = await this.db.findActiveVerification(lowerEmail, 'signup');
+    const verification = await this.authRepo.findActiveVerification(lowerEmail, 'signup');
     if (!verification) {
       throw new BadRequestException('কোন সক্রিয় ভেরিফিকেশন কোড পাওয়া যায়নি। নতুন কোড অনুরোধ করুন।');
     }
 
     if (new Date() > new Date(verification.expires_at)) {
-      await this.db.consumeVerification(verification.id);
+      await this.authRepo.consumeVerification(verification.id);
       throw new BadRequestException('ভেরিফিকেশন কোডের মেয়াদ শেষ হয়ে গেছে। দয়া করে নতুন কোড নিন।');
     }
 
     if (verification.attempts >= 5) {
-      await this.db.consumeVerification(verification.id);
+      await this.authRepo.consumeVerification(verification.id);
       throw new BadRequestException('অতিরিক্ত ভুল চেষ্টা করা হয়েছে। কোডটি বাতিল করা হয়েছে।');
     }
 
     const isValid = await bcrypt.compare(code, verification.code_hash);
     if (!isValid) {
-      await this.db.incrementVerificationAttempts(verification.id);
+      await this.authRepo.incrementVerificationAttempts(verification.id);
       throw new BadRequestException('ভুল ভেরিফিকেশন কোড। দয়া করে সঠিক কোড দিন।');
     }
 
-    const payload = verification.pending_payload;
+    const payload = verification.pending_payload as any;
     if (!payload || !payload.username || !payload.name) {
       throw new BadRequestException('অনুরোধটির তথ্য পাওয়া যায়নি। পুনরায় রেজিস্ট্রেশন করুন।');
     }
 
-    // Atomic creation with race-condition lock in DatabaseService
-    const user = await this.db.createUserFromVerification({
+    // Atomic creation in PostgreSQL (unique constraints on email/username)
+    const user = await this.usersRepo.createUserFromVerification({
       name: payload.name,
       username: payload.username,
       email: lowerEmail,
     });
 
     // Mark verification consumed
-    await this.db.consumeVerification(verification.id);
+    await this.authRepo.consumeVerification(verification.id);
 
     const tokens = this.generateTokens(user);
 
@@ -289,19 +321,16 @@ export class AuthService {
     const identifier = (dto.identifier || '').trim().toLowerCase();
 
     // IP rate limit: max 20 per hour
-    const ipRl = await this.db.checkAndIncrementRateLimit(`rl:ip:${clientIp}`, 20, 3600);
+    const ipRl = await this.authRepo.checkAndIncrementRateLimit(`rl:ip:${clientIp}`, 20, 3600);
     if (!ipRl.allowed) {
       throw new HttpException(
-        `আইপি থেকে অতিরিক্ত অনুরোধ করা হয়েছে। দয়া করে ${Math.ceil(ipRl.retryAfterSeconds / 60)} মিনিট পর চেষ্টা করুন।`,
+        `আইপি থেকে অতিরিক্ত অনুরোধ করা হয়েছে। দয়া করে ${Math.ceil((ipRl.retryAfterSeconds || 60) / 60)} মিনিট পর চেষ্টা করুন।`,
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
 
-    const user = await this.db.getUserByIdentifier(identifier);
-
-    const nodeEnv = this.configService.get<string>('NODE_ENV') ?? process.env.NODE_ENV;
-    const allowDevCode = this.configService.get<string>('ALLOW_DEV_CODE') ?? process.env.ALLOW_DEV_CODE;
-    const shouldIncludeDevCode = nodeEnv === 'development' && allowDevCode === 'true';
+    const user = await this.usersRepo.getUserByIdentifier(identifier);
+    const shouldIncludeDevCode = this.shouldReturnDevCode();
 
     // Account Enumeration Defense: If user doesn't exist, execute dummy delay and return identical message
     if (!user || !user.email) {
@@ -320,7 +349,7 @@ export class AuthService {
     const targetEmail = user.email.toLowerCase();
 
     // Email rate limit & 60s resend cooldown
-    const emailRl = await this.db.checkAndIncrementRateLimit(`rl:email:${targetEmail}`, 5, 3600, 60);
+    const emailRl = await this.authRepo.checkAndIncrementRateLimit(`rl:email:${targetEmail}`, 5, 3600, 60);
     if (!emailRl.allowed) {
       throw new HttpException(
         `দয়া করে ${emailRl.retryAfterSeconds} সেকেন্ড পর পুনরায় কোড পাঠানোর চেষ্টা করুন।`,
@@ -333,19 +362,19 @@ export class AuthService {
     const codeHash = await bcrypt.hash(code, salt);
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-    const verificationRecord = await this.db.createEmailVerification({
+    const verificationRecord = await this.authRepo.createEmailVerification({
       email: targetEmail,
-      codeHash,
+      code_hash: codeHash,
       purpose: 'login',
-      expiresAt,
+      expires_at: expiresAt,
     });
 
     try {
       await this.emailService.sendVerificationCode(targetEmail, code, 'login');
     } catch (err) {
-      await this.db.deleteVerificationById(verificationRecord.id);
-      await this.db.decrementRateLimit(`rl:ip:${clientIp}`);
-      await this.db.decrementRateLimit(`rl:email:${targetEmail}`);
+      await this.authRepo.deleteVerificationById(verificationRecord.id);
+      await this.authRepo.decrementRateLimit(`rl:ip:${clientIp}`);
+      await this.authRepo.decrementRateLimit(`rl:email:${targetEmail}`);
       throw err;
     }
 
@@ -361,7 +390,7 @@ export class AuthService {
     const identifier = (dto.identifier || '').trim().toLowerCase();
     const code = (dto.code || '').trim();
 
-    const user = await this.db.getUserByIdentifier(identifier);
+    const user = await this.usersRepo.getUserByIdentifier(identifier);
     if (!user || !user.email) {
       throw new BadRequestException('ভুল ভেরিফিকেশন কোড অথবা অ্যাকাউন্ট পাওয়া যায়নি।');
     }
@@ -370,28 +399,28 @@ export class AuthService {
       throw new UnauthorizedException('অ্যাকাউন্টটি স্থগিত করা হয়েছে।');
     }
 
-    const verification = await this.db.findActiveVerification(user.email.toLowerCase(), 'login');
+    const verification = await this.authRepo.findActiveVerification(user.email.toLowerCase(), 'login');
     if (!verification) {
       throw new BadRequestException('কোন সক্রিয় লগইন ভেরিফিকেশন কোড পাওয়া যায়নি।');
     }
 
     if (new Date() > new Date(verification.expires_at)) {
-      await this.db.consumeVerification(verification.id);
+      await this.authRepo.consumeVerification(verification.id);
       throw new BadRequestException('কোডের মেয়াদ শেষ হয়ে গেছে। নতুন কোড অনুরোধ করুন।');
     }
 
     if (verification.attempts >= 5) {
-      await this.db.consumeVerification(verification.id);
+      await this.authRepo.consumeVerification(verification.id);
       throw new BadRequestException('অতিরিক্ত ভুল চেষ্টা করা হয়েছে। নতুন কোড অনুরোধ করুন।');
     }
 
     const isValid = await bcrypt.compare(code, verification.code_hash);
     if (!isValid) {
-      await this.db.incrementVerificationAttempts(verification.id);
+      await this.authRepo.incrementVerificationAttempts(verification.id);
       throw new BadRequestException('ভুল ভেরিফিকেশন কোড। দয়া করে আবার চেষ্টা করুন।');
     }
 
-    await this.db.consumeVerification(verification.id);
+    await this.authRepo.consumeVerification(verification.id);
 
     const tokens = this.generateTokens(user);
 
@@ -404,24 +433,40 @@ export class AuthService {
   }
 
   // ==========================================================================
-  // 4. Token Refresh & Logout
+  // 4. Token Refresh (with token_version verification + rotation) & Logout
   // ==========================================================================
-  async refreshToken(refreshToken: string) {
+  async refreshToken(refreshToken?: string) {
+    if (!refreshToken) {
+      throw new UnauthorizedException('Refresh token is required');
+    }
+
     try {
       const payload = this.jwtService.verify(refreshToken, {
-        secret: this.configService.get<string>(
-          'JWT_REFRESH_SECRET',
-          'super_secret_jwt_refresh_key_dhaka_boi_hat_2026',
-        ),
+        secret: this.jwtRefreshSecret,
       });
-      const user = await this.db.getUserById(payload.sub);
+      const user = await this.usersRepo.getUserById(payload.sub);
       if (!user || user.is_banned) {
         throw new UnauthorizedException('Invalid refresh token');
       }
-      return this.generateTokens(user);
+
+      const currentVersion = user.token_version ?? 1;
+      if (payload.token_version === undefined || payload.token_version !== currentVersion) {
+        throw new UnauthorizedException('Refresh token has been revoked');
+      }
+
+      // Rotate refresh token by incrementing token_version so the old refresh token cannot be reused
+      const rotatedUser = await this.usersRepo.incrementTokenVersion(user.id);
+      return this.generateTokens(rotatedUser || { ...user, token_version: currentVersion + 1 });
     } catch (e) {
+      if (e instanceof UnauthorizedException) {
+        throw e;
+      }
       throw new UnauthorizedException('Expired or invalid refresh token');
     }
+  }
+
+  async logout(userId: string) {
+    await this.usersRepo.incrementTokenVersion(userId);
   }
 
   private generateTokens(user: any) {
@@ -431,120 +476,19 @@ export class AuthService {
       username: user.username,
       phone: user.phone,
       role: user.role,
-      token_version: user.token_version || 1,
+      token_version: user.token_version ?? 1,
     };
 
     const accessToken = this.jwtService.sign(payload, {
-      secret: this.configService.get<string>(
-        'JWT_ACCESS_SECRET',
-        'super_secret_jwt_access_key_dhaka_boi_hat_2026',
-      ),
+      secret: this.jwtAccessSecret,
       expiresIn: '15m',
     });
 
     const refreshToken = this.jwtService.sign(payload, {
-      secret: this.configService.get<string>(
-        'JWT_REFRESH_SECRET',
-        'super_secret_jwt_refresh_key_dhaka_boi_hat_2026',
-      ),
+      secret: this.jwtRefreshSecret,
       expiresIn: '30d',
     });
 
     return { accessToken, refreshToken };
-  }
-
-  // ==========================================================================
-  // 5. Legacy Phone OTP Support (Retained per instruction #5)
-  // ==========================================================================
-  async requestOtp(rawPhone: string) {
-    const phone = normalizePhone(rawPhone);
-    if (!isValidBdPhone(phone)) {
-      throw new BadRequestException('Please provide a valid Bangladeshi phone number (e.g. 01712345678)');
-    }
-
-    const isDemoPhone =
-      phone === '+8801700000000' ||
-      phone === '+8801711111111' ||
-      phone === '+8801722222222' ||
-      phone === '+8801733333333';
-
-    if (!isDemoPhone) {
-      const rl = await this.db.checkAndIncrementRateLimit(`rl:phone:${phone}`, 3, 3600);
-      if (!rl.allowed) {
-        throw new BadRequestException('Too many OTP requests. Please wait an hour before requesting again.');
-      }
-    }
-
-    let code = crypto.randomInt(100000, 1000000).toString();
-    if (isDemoPhone) {
-      code = '123456';
-    }
-
-    const salt = await bcrypt.genSalt(10);
-    const codeHash = await bcrypt.hash(code, salt);
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-
-    await this.db.createEmailVerification({
-      email: phone,
-      codeHash,
-      purpose: 'login',
-      expiresAt,
-    });
-
-    const isDevMode = this.configService.get<string>('OTP_DEV_MODE', 'true') === 'true';
-    this.logger.log(`[Phone OTP] Generated OTP for ${phone}: ${code} (Dev Mode: ${isDevMode})`);
-
-    return {
-      message: 'OTP sent successfully',
-      phone,
-      expires_in_seconds: 300,
-      dev_otp: isDevMode ? code : undefined,
-    };
-  }
-
-  async verifyOtp(rawPhone: string, code: string) {
-    const phone = normalizePhone(rawPhone);
-    const isDemoBypass =
-      (phone === '+8801700000000' ||
-        phone === '+8801711111111' ||
-        phone === '+8801722222222' ||
-        phone === '+8801733333333') &&
-      code === '123456';
-
-    if (!isDemoBypass) {
-      const record = await this.db.findActiveVerification(phone, 'login');
-      if (!record) {
-        throw new BadRequestException('No active OTP found. Please request a new code.');
-      }
-      if (new Date() > new Date(record.expires_at)) {
-        await this.db.consumeVerification(record.id);
-        throw new BadRequestException('OTP has expired. Please request a new code.');
-      }
-      if (record.attempts >= 5) {
-        await this.db.consumeVerification(record.id);
-        throw new BadRequestException('Too many invalid attempts. Please request a new OTP.');
-      }
-      const isValid = await bcrypt.compare(code, record.code_hash);
-      if (!isValid) {
-        await this.db.incrementVerificationAttempts(record.id);
-        throw new BadRequestException('Invalid OTP code. Please check and try again.');
-      }
-      await this.db.consumeVerification(record.id);
-    }
-
-    let user = await this.db.getUserByPhone(phone);
-    let isNewUser = false;
-    if (!user) {
-      user = await this.db.createUser({ phone });
-      isNewUser = true;
-    }
-
-    const tokens = this.generateTokens(user);
-    return {
-      user,
-      isNewUser,
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-    };
   }
 }

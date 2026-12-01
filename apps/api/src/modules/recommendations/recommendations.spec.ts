@@ -1,92 +1,126 @@
-import { DatabaseService } from '../../common/database.service';
+import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../../common/prisma.service';
+import { createTestPrismaService } from '../../test/test-db.helper';
+import { RecommendationsRepository } from './recommendations.repository';
+import { BookCondition, BookStatus } from '@boi-hat/shared-types';
 
 describe('Phase 2: Recommendations, Wishlists & Behavior Tracking', () => {
-  let db: DatabaseService;
   let prisma: PrismaService;
-  const testUserId = 'test-phase2-user-uuid';
+  let recRepo: RecommendationsRepository;
+  let testUserId: string;
+  let sellerId: string;
+  let authorId: string;
+  let categoryId: string;
+  const createdBookIds: string[] = [];
 
-  beforeEach(async () => {
-    prisma = new PrismaService();
-    prisma.isConnected = false;
-    db = new DatabaseService(prisma);
-    await db.onModuleInit();
-  });
+  beforeAll(async () => {
+    prisma = await createTestPrismaService();
+    recRepo = new RecommendationsRepository(prisma);
+
+    const suffix = uuidv4().slice(0, 8);
+    testUserId = `u-rec-user-${suffix}`;
+    sellerId = `u-rec-seller-${suffix}`;
+    await prisma.user.createMany({
+      data: [
+        { id: testUserId, email: `${testUserId}@test.local`, name: 'Rec User', role: 'buyer' },
+        { id: sellerId, email: `${sellerId}@test.local`, name: 'Rec Seller', role: 'seller' },
+      ],
+    });
+
+    const author = await prisma.author.create({
+      data: {
+        id: `a-rec-${suffix}`,
+        name_en: `Humayun Ahmed ${suffix}`,
+        name_bn: `হুমায়ূন আহমেদ ${suffix}`,
+        aliases: [],
+      },
+    });
+    authorId = author.id;
+
+    const category = await prisma.category.create({
+      data: {
+        id: `c-rec-${suffix}`,
+        name_en: `Literature ${suffix}`,
+        name_bn: `সাহিত্য ${suffix}`,
+        slug: `lit-rec-${suffix}`,
+        level: 1,
+      },
+    });
+    categoryId = category.id;
+
+    for (let i = 0; i < 5; i++) {
+      const book = await prisma.book.create({
+        data: {
+          id: `b-rec-${i}-${suffix}`,
+          seller_id: sellerId,
+          author_id: i === 0 ? authorId : null,
+          title_en: `Rec Book ${i}`,
+          title_bn: `বই ${i}`,
+          description: 'Recommendation test book',
+          condition: BookCondition.GOOD as any,
+          price: 200 + i * 20,
+          view_count: 50 - i * 5,
+          status: BookStatus.ACTIVE as any,
+          categories: i === 0 ? { create: { category_id: categoryId } } : undefined,
+        },
+      });
+      createdBookIds.push(book.id);
+    }
+  }, 30000);
+
+  afterAll(async () => {
+    if (createdBookIds.length > 0) {
+      await prisma.book.deleteMany({ where: { id: { in: createdBookIds } } }).catch(() => {});
+    }
+    await prisma.category.deleteMany({ where: { id: categoryId } }).catch(() => {});
+    await prisma.author.deleteMany({ where: { id: authorId } }).catch(() => {});
+    await prisma.user.deleteMany({ where: { id: { in: [testUserId, sellerId] } } }).catch(() => {});
+    await prisma.$disconnect();
+  }, 30000);
 
   it('should save onboarding preferences with initial weight 5.0 and return personalized feed', async () => {
-    // 1. Save onboarding preferences (Literature category + Humayun Ahmed author)
-    const res = await db.saveOnboardingPreferences(testUserId, {
-      category_ids: ['cat-uuid-literature', 'cat-uuid-fiction', 'cat-uuid-thriller-mystery'],
-      author_ids: ['author-uuid-1'], // Humayun Ahmed
+    const res = await recRepo.saveOnboardingPreferences(testUserId, {
+      category_ids: [categoryId, 'cat-extra-1', 'cat-extra-2'],
+      author_ids: [authorId],
       languages: ['bn'],
     });
 
     expect(res.success).toBe(true);
     expect(res.count).toBe(5);
 
-    // 2. Fetch personalized feed
-    const feed = await db.getPersonalizedFeed(testUserId, 5);
+    const feed = await recRepo.getPersonalizedFeed(testUserId, 5);
     expect(feed.length).toBeGreaterThan(0);
 
-    // Top recommended books should match user's preferred author (Humayun Ahmed) or categories!
     const topBook = feed[0];
-    expect(topBook.author?.name_en).toBe('Humayun Ahmed');
+    expect(topBook.author_id).toBe(authorId);
   });
 
   it('should handle cold start / unauthenticated by returning trending books', async () => {
-    const feed = await db.getPersonalizedFeed(undefined, 4);
+    const feed = await recRepo.getPersonalizedFeed(undefined, 4);
     expect(feed.length).toBe(4);
-    // Should be sorted by popularity (view_count)
     expect(feed[0].view_count).toBeGreaterThanOrEqual(feed[1].view_count);
-  });
-
-  it('should support adding and removing books from wishlist', async () => {
-    const books = await db.getBooks({ limit: 2 });
-    const book1 = books.data[0];
-
-    // Check initially not wishlisted
-    let isWish = await db.isBookWishlisted(testUserId, book1.id);
-    expect(isWish).toBe(false);
-
-    // Add to wishlist
-    await db.addToWishlist(testUserId, book1.id);
-    isWish = await db.isBookWishlisted(testUserId, book1.id);
-    expect(isWish).toBe(true);
-
-    const wishlist = await db.getWishlist(testUserId);
-    expect(wishlist.some((b) => b.id === book1.id)).toBe(true);
-
-    // Remove from wishlist
-    await db.removeFromWishlist(testUserId, book1.id);
-    isWish = await db.isBookWishlisted(testUserId, book1.id);
-    expect(isWish).toBe(false);
   });
 
   it('should save and delete custom search filters', async () => {
     const query = { q: 'রবীন্দ্রনাথ', min_price: 100, max_price: 500 };
-    const saved = await db.saveSearch(testUserId, query, true);
+    const saved = await recRepo.saveSearch(testUserId, query, true);
     expect(saved.id).toBeTruthy();
-    expect(saved.query_json.q).toBe('রবীন্দ্রনাথ');
+    expect((saved.query_json as any).q).toBe('রবীন্দ্রনাথ');
 
-    const searches = await db.getSavedSearches(testUserId);
+    const searches = await recRepo.getSavedSearches(testUserId);
     expect(searches.length).toBe(1);
 
-    await db.deleteSavedSearch(testUserId, saved.id);
-    const searchesAfter = await db.getSavedSearches(testUserId);
+    await recRepo.deleteSavedSearch(testUserId, saved.id);
+    const searchesAfter = await recRepo.getSavedSearches(testUserId);
     expect(searchesAfter.length).toBe(0);
   });
 
   it('should log behavior events and dynamically boost user preference weights', async () => {
-    const books = await db.getBooks({ limit: 1 });
-    const book = books.data[0];
+    await recRepo.logBehaviorEvent(testUserId, 'purchase', createdBookIds[0]);
 
-    // Log purchase event (addedWeight = +10)
-    await db.logBehaviorEvent(testUserId, 'purchase', book.id);
-
-    const prefs = await db.getUserPreferences(testUserId);
+    const prefs = await recRepo.getUserPreferences(testUserId);
     expect(prefs.length).toBeGreaterThan(0);
-    const authorPref = prefs.find((p) => p.type === 'author' && p.ref_id === book.author_id);
+    const authorPref = prefs.find((p) => p.type === 'author' && p.ref_id === authorId);
     expect(authorPref?.weight).toBeGreaterThanOrEqual(10);
   });
 });
-

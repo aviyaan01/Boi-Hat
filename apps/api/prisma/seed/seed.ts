@@ -6,91 +6,91 @@ import * as bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log('🌱 Starting Boi-Hat Database Seeding...');
+  if (process.env.NODE_ENV === 'production') {
+    console.error('❌ FATAL: Database seeding is strictly prohibited in production (NODE_ENV=production).');
+    process.exit(1);
+  }
+
+  console.log('🌱 Starting Boi-Hat Database Seeding (development only)...');
 
   try {
     await prisma.$connect();
-  } catch (err) {
-    console.log('Notice: PostgreSQL is not reachable on configured DATABASE_URL. Seed skipped (DatabaseService in-memory store is fully pre-seeded).');
-    return;
+  } catch (err: any) {
+    console.error(`❌ PostgreSQL is not reachable on configured DATABASE_URL: ${err?.message || err}`);
+    process.exit(1);
   }
 
-  // 1. Seed Users
-  const salt = await bcrypt.genSalt(10);
-  const hashedOtp = await bcrypt.hash('123456', salt);
-
-  const admin = await prisma.user.upsert({
-    where: { phone: '+8801700000000' },
-    update: {},
-    create: {
-      phone: '+8801700000000',
-      name: 'Boi-Hat Admin (এডমিন)',
-      email: 'admin@boihat.com',
-      role: 'admin',
-      city: 'Dhaka',
-      area: 'Shahbagh',
-      is_phone_verified: true,
-      otp_code: hashedOtp,
-    },
-  });
+  // 1. Seed Users (admin is only created from ADMIN_EMAIL env var, with no hardcoded phone or OTP)
+  if (process.env.ADMIN_EMAIL && process.env.ADMIN_EMAIL.trim()) {
+    const adminEmail = process.env.ADMIN_EMAIL.trim().toLowerCase();
+    await prisma.user.upsert({
+      where: { email: adminEmail },
+      update: { role: 'admin' },
+      create: {
+        name: process.env.ADMIN_NAME || 'Boi-Hat Admin',
+        email: adminEmail,
+        username: (process.env.ADMIN_USERNAME || 'boihat_admin').trim().toLowerCase(),
+        role: 'admin',
+        city: 'Dhaka',
+        area: 'Shahbagh',
+        email_verified_at: new Date(),
+      },
+    });
+  }
 
   const seller1 = await prisma.user.upsert({
-    where: { phone: '+8801711111111' },
+    where: { email: 'tanvir@example.com' },
     update: {},
     create: {
-      phone: '+8801711111111',
       name: 'Tanvir Ahmed (তানভীর আহমেদ)',
+      username: 'tanvir_seller',
       email: 'tanvir@example.com',
       role: 'seller',
       city: 'Dhaka',
       area: 'Nilkhet',
-      is_phone_verified: true,
-      otp_code: hashedOtp,
+      email_verified_at: new Date(),
     },
   });
 
   const seller2 = await prisma.user.upsert({
-    where: { phone: '+8801722222222' },
+    where: { email: 'farhana@example.com' },
     update: {},
     create: {
-      phone: '+8801722222222',
       name: 'Farhana Rahman (ফারহানা রহমান)',
+      username: 'farhana_seller',
       email: 'farhana@example.com',
       role: 'seller',
       city: 'Dhaka',
       area: 'Dhanmondi',
-      is_phone_verified: true,
-      otp_code: hashedOtp,
+      email_verified_at: new Date(),
     },
   });
 
   const seller3 = await prisma.user.upsert({
-    where: { phone: '+8801744444444' },
+    where: { email: 'kamrul@example.com' },
     update: {},
     create: {
-      phone: '+8801744444444',
       name: 'Kamrul Hasan (কামরুল হাসান)',
+      username: 'kamrul_seller',
       email: 'kamrul@example.com',
       role: 'seller',
       city: 'Dhaka',
       area: 'Bangla Bazar',
-      is_phone_verified: true,
-      otp_code: hashedOtp,
+      email_verified_at: new Date(),
     },
   });
 
-  const buyer1 = await prisma.user.upsert({
-    where: { phone: '+8801733333333' },
+  await prisma.user.upsert({
+    where: { email: 'sabbir@example.com' },
     update: {},
     create: {
-      phone: '+8801733333333',
       name: 'Sabbir Hossain (সাব্বির হোসেন)',
+      username: 'sabbir_buyer',
       email: 'sabbir@example.com',
       role: 'buyer',
       city: 'Dhaka',
       area: 'Uttara',
-      is_phone_verified: true,
-      otp_code: hashedOtp,
+      email_verified_at: new Date(),
     },
   });
 

@@ -39,15 +39,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
         this.logger.warn(`Prisma connection attempt ${attempt} failed: ${error.message}`);
 
         if (attempt >= maxRetries) {
-          if (isProduction) {
-            this.logger.error('CRITICAL: Failed to connect to PostgreSQL in production mode after retries!');
-            throw new Error(`FATAL: Could not establish PostgreSQL connection in production mode: ${error.message}`);
-          } else {
-            this.logger.warn(
-              'Development mode fallback: DatabaseService will operate in local high-performance in-memory store mode.',
-            );
-            return;
-          }
+          this.logger.error('CRITICAL: Failed to connect to PostgreSQL after retries!');
+          throw new Error(`FATAL: Could not establish PostgreSQL connection: ${error.message}`);
         }
 
         await new Promise((r) => setTimeout(r, delayMs));

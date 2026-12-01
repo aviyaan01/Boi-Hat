@@ -2,9 +2,11 @@ import {
   Injectable,
   BadRequestException,
   NotFoundException,
+  UnauthorizedException,
   Logger,
 } from '@nestjs/common';
-import { DatabaseService } from '../../common/database.service';
+import { CouriersRepository } from './couriers.repository';
+import { OrdersRepository } from '../orders/orders.repository';
 import { PathaoCourierProvider } from './providers/pathao.provider';
 import { SteadfastCourierProvider } from './providers/steadfast.provider';
 import { RedxCourierProvider } from './providers/redx.provider';
@@ -13,6 +15,7 @@ import {
   CourierProvider,
   CourierParcelStatus,
   CreateParcelDto,
+  OrderStatus,
   WeightBucket,
 } from '@boi-hat/shared-types';
 
@@ -21,7 +24,8 @@ export class CouriersService {
   private readonly logger = new Logger(CouriersService.name);
 
   constructor(
-    private readonly db: DatabaseService,
+    private readonly couriersRepo: CouriersRepository,
+    private readonly ordersRepo: OrdersRepository,
     private readonly pathao: PathaoCourierProvider,
     private readonly steadfast: SteadfastCourierProvider,
     private readonly redx: RedxCourierProvider,
@@ -39,7 +43,7 @@ export class CouriersService {
   }
 
   async createParcel(sellerId: string, dto: CreateParcelDto) {
-    const order = await this.db.getOrderById(dto.order_id);
+    const order = await this.ordersRepo.getOrderById(dto.order_id);
     if (!order) throw new NotFoundException('অর্ডারটি পাওয়া যায়নি');
 
     // Only seller or admin can book courier for an order
@@ -51,12 +55,23 @@ export class CouriersService {
     const provider = this.getProvider(providerType);
 
     // 1. Call provider API or mock
-    const providerResult = await provider.createParcel(dto);
+    await provider.createParcel(dto);
 
-    // 2. Persist in database
-    const parcel = await this.db.createCourierParcel({
-      ...dto,
+    // 2. Persist parcel and update order in Prisma
+    const parcel = await this.couriersRepo.createCourierParcel(
+      {
+        ...dto,
+        courier_provider: providerType,
+      },
+      order,
+    );
+
+    await this.ordersRepo.updateOrder(order.id, {
       courier_provider: providerType,
+      courier_tracking_id: parcel.tracking_id,
+      ...(order.order_status === OrderStatus.PENDING
+        ? { order_status: OrderStatus.CONFIRMED }
+        : {}),
     });
 
     this.logger.log(
@@ -67,14 +82,40 @@ export class CouriersService {
   }
 
   async getParcelTracking(trackingId: string) {
-    const parcel = await this.db.getCourierParcelByTrackingId(trackingId);
+    const parcel = await this.couriersRepo.getCourierParcelByTrackingId(trackingId);
     if (!parcel) throw new NotFoundException('ট্র্যাকিং আইডি পাওয়া যায়নি');
     return parcel;
   }
 
   async getParcelByOrderId(orderId: string) {
-    const parcel = await this.db.getCourierParcelByOrderId(orderId);
+    const parcel = await this.couriersRepo.getCourierParcelByOrderId(orderId);
     return parcel;
+  }
+
+  private async syncOrderFromParcelStatus(
+    orderId: string,
+    trackingId: string,
+    status: CourierParcelStatus,
+  ) {
+    const order = await this.ordersRepo.getOrderById(orderId);
+    if (!order) return;
+
+    if (
+      status === CourierParcelStatus.PICKED_UP ||
+      status === CourierParcelStatus.IN_TRANSIT ||
+      status === CourierParcelStatus.OUT_FOR_DELIVERY
+    ) {
+      if (
+        order.order_status === OrderStatus.PENDING ||
+        order.order_status === OrderStatus.CONFIRMED
+      ) {
+        await this.ordersRepo.updateOrderStatus(order.id, OrderStatus.SHIPPED, trackingId);
+      }
+    } else if (status === CourierParcelStatus.DELIVERED) {
+      await this.ordersRepo.updateOrderStatus(order.id, OrderStatus.DELIVERED, trackingId, {
+        verifiedSource: 'courier_webhook',
+      });
+    }
   }
 
   async handleWebhook(providerName: string, payload: any, headers?: any) {
@@ -85,7 +126,7 @@ export class CouriersService {
 
     const isValid = provider.verifyWebhook(payload, headers);
     if (!isValid) {
-      throw new BadRequestException('অবৈধ কুরিয়ার সিগনেচার');
+      throw new UnauthorizedException('অবৈধ কুরিয়ার সিগনেচার');
     }
 
     const event = provider.parseWebhookEvent(payload);
@@ -93,7 +134,7 @@ export class CouriersService {
       throw new BadRequestException('ওয়েবহুকে ট্র্যাকিং আইডি অনুপস্থিত');
     }
 
-    const updated = await this.db.updateCourierParcelStatus(
+    const updated = await this.couriersRepo.updateCourierParcelStatus(
       event.tracking_id,
       event.status as CourierParcelStatus,
       event.location,
@@ -103,6 +144,12 @@ export class CouriersService {
     if (!updated) {
       throw new NotFoundException(`পার্সেল ${event.tracking_id} পাওয়া যায়নি`);
     }
+
+    await this.syncOrderFromParcelStatus(
+      updated.order_id,
+      event.tracking_id,
+      event.status as CourierParcelStatus,
+    );
 
     return {
       success: true,
@@ -117,10 +164,13 @@ export class CouriersService {
     location?: string,
     notes?: string,
   ) {
-    const parcel = await this.db.getCourierParcelByTrackingId(trackingId);
+    const parcel = await this.couriersRepo.getCourierParcelByTrackingId(trackingId);
     if (!parcel) throw new NotFoundException('পার্সেল পাওয়া যায়নি');
 
-    const updated = await this.db.updateCourierParcelStatus(trackingId, status, location, notes);
+    const updated = await this.couriersRepo.updateCourierParcelStatus(trackingId, status, location, notes);
+    if (updated) {
+      await this.syncOrderFromParcelStatus(updated.order_id, trackingId, status);
+    }
     return {
       success: true,
       parcel: updated,
@@ -132,7 +182,7 @@ export class CouriersService {
     weightBucket?: WeightBucket,
     provider?: CourierProvider,
   ) {
-    return this.db.calculateDeliveryFee(city, weightBucket, provider);
+    return this.ordersRepo.calculateDeliveryFee(city, weightBucket, provider);
   }
 }
 

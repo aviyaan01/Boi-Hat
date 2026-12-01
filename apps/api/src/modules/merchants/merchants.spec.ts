@@ -1,22 +1,56 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { v4 as uuidv4 } from 'uuid';
 import { MerchantsService } from './merchants.service';
-import { DatabaseService } from '../../common/database.service';
+import { MerchantsRepository } from './merchants.repository';
+import { BooksRepository } from '../books/books.repository';
 import { PrismaService } from '../../common/prisma.service';
+import { createTestPrismaService } from '../../test/test-db.helper';
 import { BookCondition } from '@boi-hat/shared-types';
 
 describe('MerchantsService', () => {
   let service: MerchantsService;
-  let db: DatabaseService;
+  let prisma: PrismaService;
+  let booksRepo: BooksRepository;
+  let sellerId: string;
+  const createdBookIds: string[] = [];
 
-  beforeEach(async () => {
+  beforeAll(async () => {
+    prisma = await createTestPrismaService();
+
     const module: TestingModule = await Test.createTestingModule({
-      providers: [MerchantsService, DatabaseService, PrismaService],
-    }).compile();
+      providers: [MerchantsService, MerchantsRepository, BooksRepository, PrismaService],
+    })
+      .overrideProvider(PrismaService)
+      .useValue(prisma)
+      .compile();
 
     service = module.get<MerchantsService>(MerchantsService);
-    db = module.get<DatabaseService>(DatabaseService);
-    await db.onModuleInit();
-  });
+    booksRepo = module.get<BooksRepository>(BooksRepository);
+
+    const suffix = uuidv4().slice(0, 8);
+    sellerId = `u-merch-seller-${suffix}`;
+    await prisma.user.create({
+      data: {
+        id: sellerId,
+        email: `${sellerId}@test.local`,
+        name: 'Merchant Seller',
+        role: 'merchant',
+      },
+    });
+    await service.updateMyStore(sellerId, {
+      name: `Nilkhet Book House ${suffix}`,
+      address: 'Nilkhet, Dhaka',
+      contact_phone: '01712345678',
+    });
+  }, 30000);
+
+  afterAll(async () => {
+    if (createdBookIds.length > 0) {
+      await prisma.book.deleteMany({ where: { id: { in: createdBookIds } } }).catch(() => {});
+    }
+    await prisma.user.deleteMany({ where: { id: sellerId } }).catch(() => {});
+    await prisma.$disconnect();
+  }, 30000);
 
   it('should generate valid CSV template with correct headers', () => {
     const template = service.generateCsvTemplate();
@@ -36,18 +70,15 @@ describe('MerchantsService', () => {
     expect(preview.valid_rows).toBe(2);
     expect(preview.invalid_rows).toBe(1);
 
-    // Row 1
     expect(preview.items[0].title_bn).toBe('হিমু এবং হার্ভার্ড পিএইচডি বল্টু ভাই');
     expect(preview.items[0].is_valid).toBe(true);
     expect(preview.items[0].condition).toBe(BookCondition.GOOD);
 
-    // Row 3 with negative price
     expect(preview.items[2].is_valid).toBe(false);
     expect(preview.items[2].errors.length).toBeGreaterThan(0);
   });
 
   it('should bulk import valid books and link them to the seller/shop catalog', async () => {
-    const userId = 'user-uuid-seller-1';
     const itemsToImport = [
       {
         isbn: '9789840001111',
@@ -75,12 +106,12 @@ describe('MerchantsService', () => {
       },
     ];
 
-    const result = await service.bulkImport(userId, itemsToImport);
+    const result = await service.bulkImport(sellerId, itemsToImport);
     expect(result.imported_count).toBe(2);
     expect(result.book_ids.length).toBe(2);
+    createdBookIds.push(...result.book_ids);
 
-    // Verify they exist in database
-    const book1 = await db.getBookById(result.book_ids[0]);
+    const book1 = await booksRepo.getBookById(result.book_ids[0]);
     expect(book1).toBeDefined();
     expect(book1?.title_bn).toBe('নীলক্ষেত স্পেশাল বই ১');
     expect(book1?.price).toBe(150);
@@ -89,9 +120,8 @@ describe('MerchantsService', () => {
   it('should retrieve verified merchant shops with listing counts', async () => {
     const shops = await service.getAllShops();
     expect(shops.length).toBeGreaterThan(0);
-    const firstShop = shops[0];
-    expect(firstShop.name).toBeDefined();
-    expect(typeof firstShop.total_listings).toBe('number');
+    const myShop = shops.find((s) => s.user_id === sellerId);
+    expect(myShop).toBeDefined();
+    expect(typeof myShop.total_listings).toBe('number');
   });
 });
-
