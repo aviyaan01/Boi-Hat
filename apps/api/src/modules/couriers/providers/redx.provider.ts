@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import { ICourierProvider, CourierCreationResult, ParsedWebhookEvent } from './courier.interface';
@@ -38,22 +38,24 @@ export class RedxCourierProvider implements ICourierProvider {
     return isDhaka ? dhaka : outside;
   }
 
-  async createParcel(dto: CreateParcelDto): Promise<CourierCreationResult> {
-    const isDhaka = (dto.recipient_city || 'Dhaka').toLowerCase().includes('dhaka');
-    const deliveryFee = this.getBaseFee(isDhaka);
-    const isMock = !this.isLive && (!this.apiToken || this.apiToken === 'dev_redx_token');
+  isConfigured(): boolean {
+    const apiToken = (
+      process.env.REDX_API_TOKEN ??
+      this.config.get<string>('REDX_API_TOKEN') ??
+      this.apiToken
+    ).trim();
+    return Boolean(apiToken) && apiToken !== 'dev_redx_token';
+  }
 
-    if (isMock) {
-      const trackingId = `REDX-${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
-      const consignmentId = `CN-REDX-${Date.now()}`;
-      this.logger.log(`[RedX Mock] Created simulated parcel: ${trackingId}`);
-      return {
-        consignment_id: consignmentId,
-        tracking_id: trackingId,
-        delivery_fee: deliveryFee,
-      };
+  async createParcel(dto: CreateParcelDto): Promise<CourierCreationResult> {
+    if (!this.isConfigured()) {
+      throw new ServiceUnavailableException(
+        'RedX courier credentials (REDX_API_TOKEN) are not configured.',
+      );
     }
 
+    const isDhaka = (dto.recipient_city || 'Dhaka').toLowerCase().includes('dhaka');
+    const deliveryFee = this.getBaseFee(isDhaka);
     const trackingId = `REDX-${Date.now().toString().slice(-6)}`;
     return {
       consignment_id: `CN-REDX-${Date.now()}`,

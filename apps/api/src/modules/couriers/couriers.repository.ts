@@ -7,6 +7,7 @@ import {
   CreateParcelDto,
   PaymentStatus,
 } from '@boi-hat/shared-types';
+import { CourierCreationResult } from './providers/courier.interface';
 import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
@@ -22,7 +23,11 @@ export class CouriersRepository {
     };
   }
 
-  async createCourierParcel(data: CreateParcelDto, order?: any) {
+  async createCourierParcel(
+    data: CreateParcelDto,
+    order?: any,
+    providerResult?: CourierCreationResult,
+  ) {
     const orderId = order?.id || data.order_id;
     const provider = data.courier_provider || CourierProvider.PATHAO;
     const prefix =
@@ -30,11 +35,14 @@ export class CouriersRepository {
         ? 'PT-DHK'
         : provider === CourierProvider.STEADFAST
         ? 'SF'
-        : 'REDX';
-    const trackingId = `${prefix}-${Date.now().toString().slice(-6)}${Math.floor(
-      100 + Math.random() * 900,
-    )}`;
-    const consignmentId = `CN-${provider.toUpperCase()}-${uuidv4().slice(0, 8)}`;
+        : provider === CourierProvider.REDX
+        ? 'REDX'
+        : 'MOCK';
+    const trackingId =
+      providerResult?.tracking_id ||
+      `${prefix}-${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
+    const consignmentId =
+      providerResult?.consignment_id || `CN-${provider.toUpperCase()}-${uuidv4().slice(0, 8)}`;
 
     const estimate = calculateDeliveryFee(data.recipient_city, data.item_weight, provider);
     const now = new Date().toISOString();
@@ -57,7 +65,7 @@ export class CouriersRepository {
         consignment_id: consignmentId,
         tracking_id: trackingId,
         status: CourierParcelStatus.PENDING_PICKUP,
-        delivery_fee: estimate.delivery_fee,
+        delivery_fee: providerResult?.delivery_fee ?? estimate.delivery_fee,
         amount_to_collect:
           data.amount_to_collect !== undefined
             ? Math.round(data.amount_to_collect)

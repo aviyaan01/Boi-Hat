@@ -14,6 +14,7 @@ export interface ParsedWebhookEvent {
 }
 
 export interface ICourierProvider {
+  isConfigured?(): boolean;
   createParcel(dto: CreateParcelDto): Promise<CourierCreationResult>;
   verifyWebhook(payload: any, headers?: Record<string, any>): boolean;
   parseWebhookEvent(payload: any): ParsedWebhookEvent;

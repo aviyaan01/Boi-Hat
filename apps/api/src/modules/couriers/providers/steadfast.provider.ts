@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import { ICourierProvider, CourierCreationResult, ParsedWebhookEvent } from './courier.interface';
@@ -38,22 +38,24 @@ export class SteadfastCourierProvider implements ICourierProvider {
     return isDhaka ? dhaka : outside;
   }
 
-  async createParcel(dto: CreateParcelDto): Promise<CourierCreationResult> {
-    const isDhaka = (dto.recipient_city || 'Dhaka').toLowerCase().includes('dhaka');
-    const deliveryFee = this.getBaseFee(isDhaka);
-    const isMock = !this.isLive && (!this.apiKey || this.apiKey === 'dev_sf_key');
+  isConfigured(): boolean {
+    const apiKey = (
+      process.env.STEADFAST_API_KEY ??
+      this.config.get<string>('STEADFAST_API_KEY') ??
+      this.apiKey
+    ).trim();
+    return Boolean(apiKey) && apiKey !== 'dev_sf_key';
+  }
 
-    if (isMock) {
-      const trackingId = `SF-${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
-      const consignmentId = `CN-SF-${Date.now()}`;
-      this.logger.log(`[Steadfast Mock] Created simulated parcel: ${trackingId}`);
-      return {
-        consignment_id: consignmentId,
-        tracking_id: trackingId,
-        delivery_fee: deliveryFee,
-      };
+  async createParcel(dto: CreateParcelDto): Promise<CourierCreationResult> {
+    if (!this.isConfigured()) {
+      throw new ServiceUnavailableException(
+        'Steadfast courier credentials (STEADFAST_API_KEY) are not configured.',
+      );
     }
 
+    const isDhaka = (dto.recipient_city || 'Dhaka').toLowerCase().includes('dhaka');
+    const deliveryFee = this.getBaseFee(isDhaka);
     const trackingId = `SF-${Date.now().toString().slice(-6)}`;
     return {
       consignment_id: `CN-SF-${Date.now()}`,

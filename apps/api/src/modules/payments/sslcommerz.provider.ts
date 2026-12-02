@@ -40,19 +40,35 @@ export class SslCommerzProvider {
   constructor(private readonly config: ConfigService) {}
 
   private getStoreId(): string {
-    return (this.config.get<string>('SSLCOMMERZ_STORE_ID') ?? process.env.SSLCOMMERZ_STORE_ID ?? '').trim();
+    return (this.config.get<string>('SSLCZ_STORE_ID') ?? process.env.SSLCZ_STORE_ID ?? '').trim();
   }
 
   private getStorePassword(): string {
-    return (this.config.get<string>('SSLCOMMERZ_STORE_PASSWORD') ?? process.env.SSLCOMMERZ_STORE_PASSWORD ?? '').trim();
+    return (
+      this.config.get<string>('SSLCZ_STORE_PASSWORD') ??
+      process.env.SSLCZ_STORE_PASSWORD ??
+      ''
+    ).trim();
   }
 
-  private isLiveMode(): boolean {
-    const val = this.config.get<string>('SSLCOMMERZ_IS_LIVE') ?? process.env.SSLCOMMERZ_IS_LIVE ?? 'false';
+  /**
+   * Sandbox vs live mode is controlled strictly by SSLCZ_IS_LIVE only.
+   */
+  isLiveMode(): boolean {
+    const val = (
+      this.config.get<string>('SSLCZ_IS_LIVE') ??
+      process.env.SSLCZ_IS_LIVE ??
+      'false'
+    )
+      .trim()
+      .toLowerCase();
     return val === 'true';
   }
 
-  private getSslBaseUrl(): string {
+  /**
+   * Returns the SSLCommerz API base URL, switched by SSLCZ_IS_LIVE only.
+   */
+  getSslBaseUrl(): string {
     return this.isLiveMode()
       ? 'https://securepay.sslcommerz.com'
       : 'https://sandbox.sslcommerz.com';
@@ -128,7 +144,7 @@ export class SslCommerzProvider {
     if (!hasRealCredentials) {
       if (isProduction) {
         throw new ServiceUnavailableException(
-          'SSLCommerz credentials (SSLCOMMERZ_STORE_ID, SSLCOMMERZ_STORE_PASSWORD) are required in production.',
+          'SSLCommerz credentials (SSLCZ_STORE_ID, SSLCZ_STORE_PASSWORD) are required in production.',
         );
       }
 
@@ -209,7 +225,7 @@ export class SslCommerzProvider {
 
     if (!storeId || !storePassword) {
       throw new ServiceUnavailableException(
-        'SSLCommerz credentials are not configured for server-side validation.',
+        'SSLCommerz credentials (SSLCZ_STORE_ID, SSLCZ_STORE_PASSWORD) are not configured for server-side validation.',
       );
     }
 

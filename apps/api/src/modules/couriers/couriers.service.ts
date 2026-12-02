@@ -3,6 +3,7 @@ import {
   BadRequestException,
   NotFoundException,
   UnauthorizedException,
+  ServiceUnavailableException,
   Logger,
 } from '@nestjs/common';
 import { CouriersRepository } from './couriers.repository';
@@ -10,6 +11,7 @@ import { OrdersRepository } from '../orders/orders.repository';
 import { PathaoCourierProvider } from './providers/pathao.provider';
 import { SteadfastCourierProvider } from './providers/steadfast.provider';
 import { RedxCourierProvider } from './providers/redx.provider';
+import { MockCourierProvider } from './providers/mock.provider';
 import { ICourierProvider } from './providers/courier.interface';
 import {
   CourierProvider,
@@ -29,17 +31,54 @@ export class CouriersService {
     private readonly pathao: PathaoCourierProvider,
     private readonly steadfast: SteadfastCourierProvider,
     private readonly redx: RedxCourierProvider,
+    private readonly mock: MockCourierProvider,
   ) {}
+
+  private isProduction(): boolean {
+    return (process.env.NODE_ENV || 'development').trim().toLowerCase() === 'production';
+  }
 
   private getProvider(provider: CourierProvider = CourierProvider.PATHAO): ICourierProvider {
     switch (provider) {
+      case CourierProvider.MOCK:
+        if (this.isProduction()) {
+          throw new ServiceUnavailableException(
+            'Mock courier adapter is disabled when NODE_ENV=production.',
+          );
+        }
+        return this.mock;
       case CourierProvider.STEADFAST:
         return this.steadfast;
       case CourierProvider.REDX:
         return this.redx;
+      case CourierProvider.PATHAO:
       default:
         return this.pathao;
     }
+  }
+
+  private resolveBookingProvider(providerType: CourierProvider): ICourierProvider {
+    if (providerType === CourierProvider.MOCK) {
+      if (this.isProduction()) {
+        throw new ServiceUnavailableException(
+          'Mock courier adapter is disabled when NODE_ENV=production.',
+        );
+      }
+      return this.mock;
+    }
+
+    const realProvider = this.getProvider(providerType);
+    if (realProvider.isConfigured && !realProvider.isConfigured()) {
+      if (!this.isProduction()) {
+        this.logger.log(
+          `[Courier] ${providerType} credentials not set in non-production; using mock courier adapter.`,
+        );
+        return this.mock;
+      }
+      // In production, never fall back to mock; let the real provider fail fast.
+    }
+
+    return realProvider;
   }
 
   async createParcel(sellerId: string, dto: CreateParcelDto) {
@@ -51,11 +90,15 @@ export class CouriersService {
       throw new BadRequestException('শুধুমাত্র বিক্রেতা এই অর্ডারের জন্য কুরিয়ার বুক করতে পারবেন');
     }
 
-    const providerType = dto.courier_provider || CourierProvider.PATHAO;
-    const provider = this.getProvider(providerType);
+    const envDefault = (process.env.COURIER_PROVIDER || '').trim().toLowerCase() as CourierProvider;
+    const providerType = dto.courier_provider || envDefault || CourierProvider.PATHAO;
+    const provider = this.resolveBookingProvider(providerType);
 
-    // 1. Call provider API or mock
-    await provider.createParcel(dto);
+    // 1. Call provider API (or mock adapter when NODE_ENV != production)
+    const providerResult = await provider.createParcel({
+      ...dto,
+      courier_provider: providerType,
+    });
 
     // 2. Persist parcel and update order in Prisma
     const parcel = await this.couriersRepo.createCourierParcel(
@@ -64,6 +107,7 @@ export class CouriersService {
         courier_provider: providerType,
       },
       order,
+      providerResult,
     );
 
     await this.ordersRepo.updateOrder(order.id, {

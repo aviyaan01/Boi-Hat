@@ -4,6 +4,7 @@ import { CouriersService } from './couriers.service';
 import { PathaoCourierProvider } from './providers/pathao.provider';
 import { SteadfastCourierProvider } from './providers/steadfast.provider';
 import { RedxCourierProvider } from './providers/redx.provider';
+import { MockCourierProvider } from './providers/mock.provider';
 
 @Module({
   controllers: [CouriersController],
@@ -12,6 +13,7 @@ import { RedxCourierProvider } from './providers/redx.provider';
     PathaoCourierProvider,
     SteadfastCourierProvider,
     RedxCourierProvider,
+    MockCourierProvider,
   ],
   exports: [CouriersService],
 })

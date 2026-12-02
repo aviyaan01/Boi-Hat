@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import { ICourierProvider, CourierCreationResult, ParsedWebhookEvent } from './courier.interface';
@@ -36,22 +36,24 @@ export class PathaoCourierProvider implements ICourierProvider {
     return isDhaka ? dhaka : outside;
   }
 
-  async createParcel(dto: CreateParcelDto): Promise<CourierCreationResult> {
-    const isDhaka = (dto.recipient_city || 'Dhaka').toLowerCase().includes('dhaka');
-    const deliveryFee = this.getBaseFee(isDhaka);
-    const isMock = !this.isLive && (!this.clientId || this.clientId === 'dev_pathao_id');
+  isConfigured(): boolean {
+    const clientId = (
+      process.env.PATHAO_CLIENT_ID ??
+      this.config.get<string>('PATHAO_CLIENT_ID') ??
+      this.clientId
+    ).trim();
+    return Boolean(clientId) && clientId !== 'dev_pathao_id';
+  }
 
-    if (isMock) {
-      const trackingId = `PT-DHK-${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
-      const consignmentId = `CN-PT-${Date.now()}`;
-      this.logger.log(`[Pathao Mock] Created simulated parcel: ${trackingId}`);
-      return {
-        consignment_id: consignmentId,
-        tracking_id: trackingId,
-        delivery_fee: deliveryFee,
-      };
+  async createParcel(dto: CreateParcelDto): Promise<CourierCreationResult> {
+    if (!this.isConfigured()) {
+      throw new ServiceUnavailableException(
+        'Pathao courier credentials (PATHAO_CLIENT_ID) are not configured.',
+      );
     }
 
+    const isDhaka = (dto.recipient_city || 'Dhaka').toLowerCase().includes('dhaka');
+    const deliveryFee = this.getBaseFee(isDhaka);
     const trackingId = `PT-DHK-${Date.now().toString().slice(-6)}`;
     return {
       consignment_id: `CN-PT-${Date.now()}`,

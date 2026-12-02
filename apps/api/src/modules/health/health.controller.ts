@@ -31,6 +31,7 @@ export class HealthController {
     const email = this.emailService
       ? this.emailService.getHealthStatus()
       : { provider: 'unknown', configured: false };
+    const emailQuota = this.emailService ? this.emailService.getDailyQuotaStatus() : undefined;
 
     return res.status(HttpStatus.OK).json({
       status: 'ok',
@@ -38,6 +39,7 @@ export class HealthController {
       timestamp: new Date().toISOString(),
       db: dbStatus,
       email,
+      ...(emailQuota ? { emailQuota } : {}),
     });
   }
 

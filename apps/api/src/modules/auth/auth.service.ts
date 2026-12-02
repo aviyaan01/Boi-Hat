@@ -70,6 +70,34 @@ export class AuthService {
     this.jwtRefreshSecret = refreshSecret;
   }
 
+  private getOtpRateLimits() {
+    const ipMax = Number(
+      this.configService.get<string>('OTP_IP_RATE_LIMIT') ?? process.env.OTP_IP_RATE_LIMIT ?? 20,
+    );
+    const emailMax = Number(
+      this.configService.get<string>('OTP_EMAIL_RATE_LIMIT') ??
+        process.env.OTP_EMAIL_RATE_LIMIT ??
+        5,
+    );
+    const windowSeconds = Number(
+      this.configService.get<string>('OTP_RATE_LIMIT_WINDOW_SECONDS') ??
+        process.env.OTP_RATE_LIMIT_WINDOW_SECONDS ??
+        3600,
+    );
+    const cooldownSeconds = Number(
+      this.configService.get<string>('OTP_RESEND_COOLDOWN_SECONDS') ??
+        process.env.OTP_RESEND_COOLDOWN_SECONDS ??
+        60,
+    );
+    return {
+      ipMax: Number.isFinite(ipMax) && ipMax > 0 ? ipMax : 20,
+      emailMax: Number.isFinite(emailMax) && emailMax > 0 ? emailMax : 5,
+      windowSeconds: Number.isFinite(windowSeconds) && windowSeconds > 0 ? windowSeconds : 3600,
+      cooldownSeconds:
+        Number.isFinite(cooldownSeconds) && cooldownSeconds >= 0 ? cooldownSeconds : 60,
+    };
+  }
+
   private shouldReturnDevCode(): boolean {
     const nodeEnv = this.configService.get<string>('NODE_ENV') ?? process.env.NODE_ENV;
     if (nodeEnv === 'production') {
@@ -207,9 +235,14 @@ export class AuthService {
       throw new ConflictException('ইউজারনেমটি আগে থেকেই নেওয়া (Username already taken)');
     }
 
-    // Rate Limiting in DB:
-    // 1. IP rate limit: max 20 requests per hour
-    const ipRl = await this.authRepo.checkAndIncrementRateLimit(`rl:ip:${clientIp}`, 20, 3600);
+    // Rate Limiting in DB (configurable via OTP_* env vars):
+    const limits = this.getOtpRateLimits();
+    // 1. Per-IP OTP rate limit
+    const ipRl = await this.authRepo.checkAndIncrementRateLimit(
+      `rl:ip:${clientIp}`,
+      limits.ipMax,
+      limits.windowSeconds,
+    );
     if (!ipRl.allowed) {
       throw new HttpException(
         `আইপি থেকে অতিরিক্ত অনুরোধ করা হয়েছে। দয়া করে ${Math.ceil((ipRl.retryAfterSeconds || 60) / 60)} মিনিট পর চেষ্টা করুন।`,
@@ -217,8 +250,13 @@ export class AuthService {
       );
     }
 
-    // 2. Email rate limit & 60s resend cooldown: max 5 requests per hour, 60s cooldown
-    const emailRl = await this.authRepo.checkAndIncrementRateLimit(`rl:email:${lowerEmail}`, 5, 3600, 60);
+    // 2. Per-email OTP rate limit & resend cooldown
+    const emailRl = await this.authRepo.checkAndIncrementRateLimit(
+      `rl:email:${lowerEmail}`,
+      limits.emailMax,
+      limits.windowSeconds,
+      limits.cooldownSeconds,
+    );
     if (!emailRl.allowed) {
       throw new HttpException(
         `দয়া করে ${emailRl.retryAfterSeconds} সেকেন্ড পর পুনরায় কোড পাঠানোর চেষ্টা করুন।`,
@@ -320,8 +358,13 @@ export class AuthService {
   async requestLoginCode(dto: { identifier: string }, clientIp: string) {
     const identifier = (dto.identifier || '').trim().toLowerCase();
 
-    // IP rate limit: max 20 per hour
-    const ipRl = await this.authRepo.checkAndIncrementRateLimit(`rl:ip:${clientIp}`, 20, 3600);
+    // Per-IP OTP rate limit
+    const limits = this.getOtpRateLimits();
+    const ipRl = await this.authRepo.checkAndIncrementRateLimit(
+      `rl:ip:${clientIp}`,
+      limits.ipMax,
+      limits.windowSeconds,
+    );
     if (!ipRl.allowed) {
       throw new HttpException(
         `আইপি থেকে অতিরিক্ত অনুরোধ করা হয়েছে। দয়া করে ${Math.ceil((ipRl.retryAfterSeconds || 60) / 60)} মিনিট পর চেষ্টা করুন।`,
@@ -348,8 +391,13 @@ export class AuthService {
 
     const targetEmail = user.email.toLowerCase();
 
-    // Email rate limit & 60s resend cooldown
-    const emailRl = await this.authRepo.checkAndIncrementRateLimit(`rl:email:${targetEmail}`, 5, 3600, 60);
+    // Per-email OTP rate limit & resend cooldown
+    const emailRl = await this.authRepo.checkAndIncrementRateLimit(
+      `rl:email:${targetEmail}`,
+      limits.emailMax,
+      limits.windowSeconds,
+      limits.cooldownSeconds,
+    );
     if (!emailRl.allowed) {
       throw new HttpException(
         `দয়া করে ${emailRl.retryAfterSeconds} সেকেন্ড পর পুনরায় কোড পাঠানোর চেষ্টা করুন।`,

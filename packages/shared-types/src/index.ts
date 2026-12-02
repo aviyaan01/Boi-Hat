@@ -506,6 +506,7 @@ export enum CourierProvider {
   PATHAO = 'pathao',
   STEADFAST = 'steadfast',
   REDX = 'redx',
+  MOCK = 'mock',
 }
 
 export enum CourierParcelStatus {

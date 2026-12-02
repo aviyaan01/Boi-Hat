@@ -5,6 +5,7 @@ import { CouriersService } from './couriers.service';
 import { PathaoCourierProvider } from './providers/pathao.provider';
 import { SteadfastCourierProvider } from './providers/steadfast.provider';
 import { RedxCourierProvider } from './providers/redx.provider';
+import { MockCourierProvider } from './providers/mock.provider';
 import { CommonModule } from '../../common/common.module';
 import { PrismaService } from '../../common/prisma.service';
 import { createTestPrismaService } from '../../test/test-db.helper';
@@ -63,6 +64,7 @@ describe('Couriers & Logistics Integration (Phase 4)', () => {
         PathaoCourierProvider,
         SteadfastCourierProvider,
         RedxCourierProvider,
+        MockCourierProvider,
       ],
     })
       .overrideProvider(PrismaService)

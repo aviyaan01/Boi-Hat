@@ -1,6 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import * as nodemailer from 'nodemailer';
 import { EmailService } from './email.service';
 import { BrevoEmailProvider } from './brevo-email.provider';
 import { validateEnvironment } from '../../common/env.validation';
@@ -9,6 +11,17 @@ import { HealthController } from '../health/health.controller';
 describe('Deployment Safety, Baseline Migrations & Email Provider Hardening', () => {
   const repoRoot = path.resolve(__dirname, '../../../../..');
   const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    delete process.env.EMAIL_PROVIDER;
+    delete process.env.RESEND_API_KEY;
+    delete process.env.SMTP_HOST;
+    delete process.env.SMTP_PORT;
+    delete process.env.SMTP_USER;
+    delete process.env.SMTP_PASS;
+    delete process.env.BREVO_API_KEY;
+    delete process.env.EMAIL_DAILY_LIMIT;
+  });
 
   afterEach(() => {
     process.env = { ...originalEnv };
@@ -187,6 +200,96 @@ describe('Deployment Safety, Baseline Migrations & Email Provider Hardening', ()
       await controller.getReadiness(mockRes);
       expect(mockRes.status).toHaveBeenCalledWith(503);
       expect(payload.status).toBe('not_ready');
+
+      // /health includes emailQuota telemetry
+      mockPrisma.$queryRawUnsafe.mockResolvedValueOnce([{ '?column?': 1 }]);
+      await controller.getHealth(mockRes);
+      expect(mockRes.status).toHaveBeenCalledWith(200);
+      expect(payload.emailQuota).toEqual(
+        expect.objectContaining({
+          sent: 0,
+          limit: expect.any(Number),
+          remaining: expect.any(Number),
+          percentUsed: 0,
+        }),
+      );
+    });
+
+    it('rejects EMAIL_PROVIDER=console when NODE_ENV=staging', () => {
+      process.env.NODE_ENV = 'staging';
+      const stagingConfig = new ConfigService({
+        NODE_ENV: 'staging',
+        EMAIL_PROVIDER: 'console',
+      });
+      const svc = new EmailService(stagingConfig, new BrevoEmailProvider(stagingConfig));
+      expect(() => svc.onModuleInit()).toThrow(/only allowed when NODE_ENV=development/i);
+    });
+
+    it('dispatches via nodemailer when EMAIL_PROVIDER=smtp', async () => {
+      const sendMailMock = jest.fn().mockResolvedValue({ messageId: 'smtp-1' });
+      jest.spyOn(nodemailer, 'createTransport').mockReturnValue({
+        sendMail: sendMailMock,
+      } as any);
+
+      const cfg = new ConfigService({
+        NODE_ENV: 'production',
+        EMAIL_PROVIDER: 'smtp',
+        SMTP_HOST: 'smtp.example.com',
+        SMTP_PORT: 587,
+        SMTP_USER: 'mailer',
+        SMTP_PASS: 'secret',
+        EMAIL_FROM: 'Boi-Hat <noreply@boihat.com>',
+      });
+      const svc = new EmailService(cfg, new BrevoEmailProvider(cfg));
+      svc.onModuleInit();
+
+      const ok = await svc.sendVerificationCode('reader@example.com', '123456', 'signup');
+      expect(ok).toBe(true);
+      expect(sendMailMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: 'reader@example.com',
+          from: 'Boi-Hat <noreply@boihat.com>',
+        }),
+      );
+    });
+
+    it('warns at 80% of EMAIL_DAILY_LIMIT and throws a clear user-facing error when limit is reached', async () => {
+      const cfg = new ConfigService({
+        NODE_ENV: 'development',
+        EMAIL_PROVIDER: 'console',
+        EMAIL_DAILY_LIMIT: '5',
+      });
+      const svc = new EmailService(cfg, new BrevoEmailProvider(cfg));
+      svc.onModuleInit();
+
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+
+      // Sends 1..3: below 80%
+      await svc.sendVerificationCode('u1@example.com', '111111', 'login');
+      await svc.sendVerificationCode('u2@example.com', '222222', 'login');
+      await svc.sendVerificationCode('u3@example.com', '333333', 'login');
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      // Send 4 (4/5 = 80%): logs 80% warning
+      await svc.sendVerificationCode('u4@example.com', '444444', 'login');
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('EMAIL QUOTA WARNING'),
+      );
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('4/5 (80%'));
+
+      // Send 5 (5/5 = 100%): succeeds
+      await svc.sendVerificationCode('u5@example.com', '555555', 'login');
+      expect(svc.getDailyQuotaStatus()).toEqual(
+        expect.objectContaining({ sent: 5, limit: 5, remaining: 0, percentUsed: 100 }),
+      );
+
+      // Send 6: blocked with clear user-facing error
+      await expect(
+        svc.sendVerificationCode('u6@example.com', '666666', 'login'),
+      ).rejects.toThrow(ServiceUnavailableException);
+      await expect(
+        svc.sendVerificationCode('u6@example.com', '666666', 'login'),
+      ).rejects.toThrow(/Daily email sending limit has been reached/i);
     });
   });
 });
