@@ -1,6 +1,22 @@
 import { defineConfig } from "@neon/config/v1";
 
 export default defineConfig({
+  auth: true,
+  aiGateway: true,
+  buckets: {
+    "book-images": {
+      access: "public_read",
+    },
+  },
+  functions: {
+    healthping: {
+      name: "Boi-Hat Edge Health",
+      source: "neon-functions/healthping/index.ts",
+    },
+  },
+  preview: {
+    realtime: true,
+  },
   // Branch policy: per-branch tuning
   branch: (branch) => {
     if (branch.isDefault) {

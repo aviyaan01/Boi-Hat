@@ -20,14 +20,16 @@ import { CouriersModule } from './modules/couriers/couriers.module';
 import { MerchantsModule } from './modules/merchants/merchants.module';
 import { HealthModule } from './modules/health/health.module';
 import { StorageModule } from './modules/storage/storage.module';
+import { NeonModule } from './modules/neon/neon.module';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, envFilePath: ['../../.env', '.env'] }),
     ScheduleModule.forRoot(),
     CommonModule,
     HealthModule,
     StorageModule,
+    NeonModule,
     AuthModule,
     UsersModule,
     CategoriesModule,

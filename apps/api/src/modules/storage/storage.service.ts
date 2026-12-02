@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { StorageProvider, StorageUploadResult } from './storage.interface';
 import { CloudinaryStorageProvider } from './cloudinary-storage.provider';
 import { LocalStorageProvider } from './local-storage.provider';
+import { NeonStorageProvider } from './neon-storage.provider';
 
 const ALLOWED_UPLOAD_FOLDERS = new Set(['boihat/books', 'boihat/avatars', 'boihat/shops']);
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -47,6 +48,7 @@ export class StorageService implements StorageProvider, OnModuleInit {
     private readonly configService: ConfigService,
     private readonly cloudinaryProvider: CloudinaryStorageProvider,
     private readonly localProvider: LocalStorageProvider,
+    private readonly neonProvider: NeonStorageProvider,
   ) {
     this.activeProvider = this.localProvider;
   }
@@ -56,10 +58,13 @@ export class StorageService implements StorageProvider, OnModuleInit {
     const providerName = (
       this.configService.get<string>('STORAGE_PROVIDER') ??
       process.env.STORAGE_PROVIDER ??
-      (isProduction ? 'cloudinary' : 'local')
+      (this.neonProvider.isConfigured() ? 'neon' : isProduction ? 'cloudinary' : 'local')
     ).toLowerCase();
 
-    if (providerName === 'cloudinary') {
+    if (providerName === 'neon') {
+      this.activeProvider = this.neonProvider;
+      this.logger.log('✓ StorageService active provider: Neon Object Storage (S3-compatible)');
+    } else if (providerName === 'cloudinary') {
       this.activeProvider = this.cloudinaryProvider;
       this.logger.log('✓ StorageService active provider: Cloudinary');
     } else {
