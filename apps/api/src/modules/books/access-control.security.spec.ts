@@ -9,8 +9,8 @@ import { ResponseInterceptor } from '../../common/response.interceptor';
 import { HttpExceptionFilter } from '../../common/http-exception.filter';
 import { PrismaService } from '../../common/prisma.service';
 import { BooksRepository } from './books.repository';
-import { EmailService } from '../email/email.service';
 import { createTestPrismaService } from '../../test/test-db.helper';
+import * as bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { BookCondition, BookStatus, FeaturedPackage } from '@boi-hat/shared-types';
 
@@ -79,21 +79,20 @@ describe('Access-Control Hardening (Issues 1-5)', () => {
     await app.init();
 
     booksRepo = app.get(BooksRepository);
-    await testPrisma.authRateLimit.deleteMany({ where: { key: { startsWith: 'rl:ip:' } } }).catch(() => {});
-    const emailService = app.get(EmailService);
-    jest.spyOn(emailService, 'sendVerificationCode').mockResolvedValue(true);
+    await testPrisma.authRateLimit.deleteMany({ where: { key: { startsWith: 'rl:' } } }).catch(() => {});
 
     const suffix = uuidv4().slice(0, 8);
+    const testPw = 'AccessControlPass!2026';
+    const testHash = await bcrypt.hash(testPw, 10);
     const makeUser = async (role: 'buyer' | 'seller' | 'admin') => {
-      const email = `ac_${role}_${suffix}_${Math.floor(Math.random() * 10000)}@example.com`;
+      const username = `ac_${role}_${suffix}_${Math.floor(Math.random() * 10000)}`;
       const u = await testPrisma.user.create({
         data: {
           name: `AC ${role}`,
-          username: `ac_${role}_${suffix}_${Math.floor(Math.random() * 10000)}`,
-          email,
+          username,
+          password_hash: testHash,
           role,
           city: 'Dhaka',
-          email_verified_at: new Date(),
         },
       });
       createdUserIds.push(u.id);
@@ -114,7 +113,7 @@ describe('Access-Control Hardening (Issues 1-5)', () => {
     });
     testCategoryId = cat.id;
 
-    // Seed an active book in Postgres + in-memory for seller so Issue 2 & Issue 4 find it
+    // Seed an active book in Postgres for seller so Issue 2 & Issue 4 find it
     const seededBook = await testPrisma.book.create({
       data: {
         seller_id: sellerUser.id,
@@ -128,25 +127,21 @@ describe('Access-Control Hardening (Issues 1-5)', () => {
     });
     createdBookIds.push(seededBook.id);
 
-    const login = async (email: string) => {
-      const reqRes = await request(app.getHttpServer())
-        .post('/auth/login/request-code')
-        .send({ identifier: email })
-        .expect(200);
-      const verifyRes = await request(app.getHttpServer())
-        .post('/auth/login/verify-code')
-        .send({ identifier: email, code: reqRes.body.data.dev_code })
+    const login = async (username: string) => {
+      const loginRes = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ username, password: testPw })
         .expect(200);
       return {
-        token: verifyRes.body.data.accessToken as string,
-        userId: verifyRes.body.data.user.id as string,
+        token: loginRes.body.data.accessToken as string,
+        userId: loginRes.body.data.user.id as string,
       };
     };
 
-    const buyer = await login(buyerUser.email!);
-    const seller = await login(sellerUser.email!);
-    const otherSeller = await login(otherSellerUser.email!);
-    const admin = await login(adminUser.email!);
+    const buyer = await login(buyerUser.username!);
+    const seller = await login(sellerUser.username!);
+    const otherSeller = await login(otherSellerUser.username!);
+    const admin = await login(adminUser.username!);
 
     buyerToken = buyer.token;
     sellerToken = seller.token;

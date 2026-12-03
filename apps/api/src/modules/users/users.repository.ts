@@ -8,13 +8,11 @@ export class UsersRepository {
 
   private formatUser(u: any) {
     if (!u) return null;
+    // Never expose password_hash or internal lockout columns in formatted user objects
+    const { password_hash, failed_login_attempts, locked_until, ...safe } = u;
     return {
-      ...u,
+      ...safe,
       rating_avg: u.rating_avg !== undefined && u.rating_avg !== null ? Number(u.rating_avg) : 0,
-      email_verified_at:
-        u.email_verified_at instanceof Date
-          ? u.email_verified_at.toISOString()
-          : u.email_verified_at,
       created_at: u.created_at instanceof Date ? u.created_at.toISOString() : u.created_at,
       updated_at: u.updated_at instanceof Date ? u.updated_at.toISOString() : u.updated_at,
     };
@@ -22,15 +20,6 @@ export class UsersRepository {
 
   async getUserById(id: string) {
     const user = await this.prisma.user.findUnique({ where: { id } });
-    return this.formatUser(user);
-  }
-
-  async getUserByEmail(email: string) {
-    if (!email) return null;
-    const normalized = email.trim().toLowerCase();
-    const user = await this.prisma.user.findFirst({
-      where: { email: { equals: normalized, mode: 'insensitive' } },
-    });
     return this.formatUser(user);
   }
 
@@ -43,33 +32,35 @@ export class UsersRepository {
     return this.formatUser(user);
   }
 
-  async getUserByIdentifier(identifier: string) {
-    if (!identifier) return null;
-    const clean = identifier.trim().toLowerCase();
-    if (clean.includes('@')) {
-      return this.getUserByEmail(clean);
-    }
-    return this.getUserByUsername(clean);
-  }
-
-  async isEmailTaken(email: string): Promise<boolean> {
-    const u = await this.getUserByEmail(email);
-    return Boolean(u);
+  /**
+   * Internal lookup for AuthService only (includes password_hash & lockout fields).
+   * Never return this object directly to clients.
+   */
+  async getUserByUsernameWithSecret(username: string) {
+    if (!username) return null;
+    const normalized = username.trim().toLowerCase();
+    return this.prisma.user.findFirst({
+      where: { username: { equals: normalized, mode: 'insensitive' } },
+    });
   }
 
   async isUsernameTaken(username: string): Promise<boolean> {
-    const u = await this.getUserByUsername(username);
-    return Boolean(u);
+    if (!username) return false;
+    const normalized = username.trim().toLowerCase();
+    const existing = await this.prisma.user.findFirst({
+      where: { username: { equals: normalized, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    return Boolean(existing);
   }
 
-  async createUserFromVerification(data: {
+  async createUserWithPassword(data: {
     name: string;
     username: string;
-    email: string;
+    password_hash: string;
     phone?: string;
     role?: Role;
   }) {
-    const lowerEmail = data.email.trim().toLowerCase();
     const lowerUsername = data.username.trim().toLowerCase();
 
     try {
@@ -77,29 +68,83 @@ export class UsersRepository {
         data: {
           name: data.name.trim(),
           username: lowerUsername,
-          email: lowerEmail,
+          password_hash: data.password_hash,
           phone: data.phone || null,
-          role: ((data.role || Role.BUYER) as any),
-          email_verified_at: new Date(),
+          role: (data.role || Role.BUYER) as any,
           status: 'active',
           is_banned: false,
           token_version: 1,
+          failed_login_attempts: 0,
+          locked_until: null,
         },
       });
       return this.formatUser(created);
     } catch (err: any) {
       if (err?.code === 'P2002') {
         const target = String(err?.meta?.target || '');
-        if (target.includes('email')) {
-          throw new ConflictException('এই ইমেইলটি দিয়ে ইতিমধ্যে অ্যাকাউন্ট রয়েছে।');
-        }
         if (target.includes('username')) {
-          throw new ConflictException('এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে।');
+          throw new ConflictException(
+            'এই ইউজারনেমটি ইতিমধ্যে ব্যবহৃত হয়েছে (Username already taken)',
+          );
         }
         throw new ConflictException('অ্যাকাউন্ট তথ্যটি ইতিমধ্যে ব্যবহৃত হয়েছে।');
       }
       throw err;
     }
+  }
+
+  async recordFailedLogin(id: string, maxAttempts = 5, lockDurationMinutes = 15) {
+    const existing = await this.prisma.user.findUnique({
+      where: { id },
+      select: { failed_login_attempts: true },
+    });
+    if (!existing) return null;
+
+    const nextAttempts = (existing.failed_login_attempts ?? 0) + 1;
+    const shouldLock = nextAttempts >= maxAttempts;
+    const lockedUntil = shouldLock
+      ? new Date(Date.now() + lockDurationMinutes * 60 * 1000)
+      : null;
+
+    return this.prisma.user.update({
+      where: { id },
+      data: {
+        failed_login_attempts: nextAttempts,
+        ...(lockedUntil ? { locked_until: lockedUntil } : {}),
+      },
+      select: {
+        failed_login_attempts: true,
+        locked_until: true,
+      },
+    });
+  }
+
+  async resetFailedLogins(id: string) {
+    await this.prisma.user
+      .update({
+        where: { id },
+        data: {
+          failed_login_attempts: 0,
+          locked_until: null,
+        },
+      })
+      .catch(() => {});
+  }
+
+  async updatePasswordAndRevokeSessions(id: string, passwordHash: string) {
+    const existing = await this.prisma.user.findUnique({ where: { id } });
+    if (!existing) return null;
+
+    const updated = await this.prisma.user.update({
+      where: { id },
+      data: {
+        password_hash: passwordHash,
+        failed_login_attempts: 0,
+        locked_until: null,
+        token_version: { increment: 1 },
+      },
+    });
+    return this.formatUser(updated);
   }
 
   async updateUser(id: string, data: Record<string, any>) {

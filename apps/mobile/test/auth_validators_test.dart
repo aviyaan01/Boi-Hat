@@ -28,22 +28,21 @@ void main() {
   });
 
   group('AuthValidators - Username Validation', () {
-    test('accepts valid usernames starting with a letter', () {
+    test('accepts valid 3-20 char lowercase letters, digits, and underscore', () {
       expect(AuthValidators.validateUsername('rahim_uddin'), isNull);
-      expect(AuthValidators.validateUsername('book_reader.99'), isNull);
+      expect(AuthValidators.validateUsername('book_reader_99'), isNull);
       expect(AuthValidators.validateUsername('anika123'), isNull);
+      expect(AuthValidators.validateUsername('99readers'), isNull);
     });
 
-    test('rejects usernames not starting with a letter', () {
-      expect(AuthValidators.validateUsername('123reader'), isNotNull);
-      expect(AuthValidators.validateUsername('_reader'), isNotNull);
-      expect(AuthValidators.validateUsername('.reader'), isNotNull);
+    test('rejects dots, spaces, and invalid symbols', () {
+      expect(AuthValidators.validateUsername('book.reader'), isNotNull);
+      expect(AuthValidators.validateUsername('book reader'), isNotNull);
+      expect(AuthValidators.validateUsername('user@name'), isNotNull);
     });
 
-    test('rejects consecutive dots or underscores', () {
-      expect(AuthValidators.validateUsername('user..name'), isNotNull);
+    test('rejects consecutive underscores', () {
       expect(AuthValidators.validateUsername('user__name'), isNotNull);
-      expect(AuthValidators.validateUsername('user._name'), isNotNull);
     });
 
     test('rejects reserved system usernames', () {
@@ -59,26 +58,28 @@ void main() {
     });
   });
 
-  group('AuthValidators - Email Validation', () {
-    test('accepts valid RFC emails', () {
-      expect(AuthValidators.validateEmail('user@example.com'), isNull);
-      expect(AuthValidators.validateEmail('anika.tabassum@gmail.com'), isNull);
-      expect(AuthValidators.validateEmail('student+boihat@du.ac.bd'), isNull);
+  group('AuthValidators - Password & Recovery Code Validation', () {
+    test('accepts strong passwords of length >= 8', () {
+      expect(AuthValidators.validatePassword('StrongPass!2026'), isNull);
+      expect(AuthValidators.validatePassword('myBookShelf99'), isNull);
     });
 
-    test('rejects invalid email formats', () {
-      expect(AuthValidators.validateEmail('plainaddress'), isNotNull);
-      expect(AuthValidators.validateEmail('@missingusername.com'), isNotNull);
-      expect(AuthValidators.validateEmail('missingdomain@.com'), isNotNull);
-      expect(AuthValidators.validateEmail(''), isNotNull);
+    test('rejects short or common passwords', () {
+      expect(AuthValidators.validatePassword('short'), isNotNull);
+      expect(AuthValidators.validatePassword('password123'), isNotNull);
+      expect(AuthValidators.validatePassword('12345678'), isNotNull);
+      expect(AuthValidators.validatePassword('aaaaaaaa'), isNotNull);
     });
-  });
 
-  group('AuthValidators - Mask Email', () {
-    test('masks emails properly', () {
-      expect(AuthValidators.maskEmail('rahim@gmail.com'), 'rah***@gmail.com');
-      expect(AuthValidators.maskEmail('anika.tabassum@gmail.com'), 'ani***@gmail.com');
-      expect(AuthValidators.maskEmail('ab@gmail.com'), 'a***@gmail.com');
+    test('validates confirm password match', () {
+      expect(AuthValidators.validateConfirmPassword('StrongPass!2026', 'StrongPass!2026'), isNull);
+      expect(AuthValidators.validateConfirmPassword('StrongPass!2026', 'Different!2026'), isNotNull);
+    });
+
+    test('validates recovery code format', () {
+      expect(AuthValidators.validateRecoveryCode('ABCD-2345'), isNull);
+      expect(AuthValidators.validateRecoveryCode(''), isNotNull);
+      expect(AuthValidators.validateRecoveryCode('123'), isNotNull);
     });
   });
 }

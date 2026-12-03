@@ -46,7 +46,6 @@ describe('Reviews & Seller Ratings (Postgres via Prisma)', () => {
       data: {
         name: `Buyer ${suffix}`,
         username: `rev_buyer_${suffix}`,
-        email: `rev_buyer_${suffix}@example.com`,
         role: 'buyer',
       },
     });
@@ -54,7 +53,6 @@ describe('Reviews & Seller Ratings (Postgres via Prisma)', () => {
       data: {
         name: `Seller ${suffix}`,
         username: `rev_seller_${suffix}`,
-        email: `rev_seller_${suffix}@example.com`,
         role: 'seller',
       },
     });
@@ -64,7 +62,7 @@ describe('Reviews & Seller Ratings (Postgres via Prisma)', () => {
       data: {
         seller_id: seller.id,
         title_en: `Book ${suffix}`,
-        title_bn: `বই ${suffix}`,
+        title_bn: `à¦¬à¦‡ ${suffix}`,
         description: 'Test book',
         condition: BookCondition.GOOD as any,
         price: 250,
@@ -102,13 +100,13 @@ describe('Reviews & Seller Ratings (Postgres via Prisma)', () => {
       order.id,
       {
         rating: 5,
-        comment: 'অসাধারণ সার্ভিস! বইটি হাতে পেয়েছি মাত্র ২ দিনে।',
+        comment: 'à¦…à¦¸à¦¾à¦§à¦¾à¦°à¦£ à¦¸à¦¾à¦°à§à¦­à¦¿à¦¸! à¦¬à¦‡à¦Ÿà¦¿ à¦¹à¦¾à¦¤à§‡ à¦ªà§‡à§Ÿà§‡à¦›à¦¿ à¦®à¦¾à¦¤à§à¦° à§¨ à¦¦à¦¿à¦¨à§‡à¥¤',
       },
     );
 
     expect(review?.id).toBeDefined();
     expect(review?.rating).toBe(5);
-    expect(review?.comment).toContain('অসাধারণ');
+    expect(review?.comment).toContain('à¦…à¦¸à¦¾à¦§à¦¾à¦°à¦£');
 
     const updatedSeller = await prisma.user.findUnique({ where: { id: seller.id } });
     expect(updatedSeller?.rating_count).toBe(1);

@@ -1,4 +1,4 @@
-import { Test, TestingModule } from '@nestjs/testing';
+﻿import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import * as request from 'supertest';
 import * as cookieParser from 'cookie-parser';
@@ -88,41 +88,38 @@ describe('Order & Courier Trust Hardening (Issues 1-5)', () => {
       data: [
         {
           id: buyerId,
-          email: `${buyerId}@test.local`,
+          username: `${buyerId}@test.local`,
           name: 'OCSec Buyer',
           role: 'buyer',
-          email_verified_at: new Date(),
           token_version: 1,
         },
         {
           id: sellerId,
-          email: `${sellerId}@test.local`,
+          username: `${sellerId}@test.local`,
           name: 'OCSec Seller',
           role: 'seller',
-          email_verified_at: new Date(),
           token_version: 1,
         },
         {
           id: adminId,
-          email: `${adminId}@test.local`,
+          username: `${adminId}@test.local`,
           name: 'OCSec Admin',
           role: 'admin',
-          email_verified_at: new Date(),
           token_version: 1,
         },
       ],
     });
 
     buyerToken = jwtService.sign(
-      { sub: buyerId, email: `${buyerId}@test.local`, role: 'buyer', token_version: 1 },
+      { sub: buyerId, username: `${buyerId}@test.local`, role: 'buyer', token_version: 1 },
       { secret: TEST_ACCESS_SECRET, expiresIn: '1h' },
     );
     sellerToken = jwtService.sign(
-      { sub: sellerId, email: `${sellerId}@test.local`, role: 'seller', token_version: 1 },
+      { sub: sellerId, username: `${sellerId}@test.local`, role: 'seller', token_version: 1 },
       { secret: TEST_ACCESS_SECRET, expiresIn: '1h' },
     );
     adminToken = jwtService.sign(
-      { sub: adminId, email: `${adminId}@test.local`, role: 'admin', token_version: 1 },
+      { sub: adminId, username: `${adminId}@test.local`, role: 'admin', token_version: 1 },
       { secret: TEST_ACCESS_SECRET, expiresIn: '1h' },
     );
 
@@ -134,7 +131,7 @@ describe('Order & Courier Trust Hardening (Issues 1-5)', () => {
           id: `b-ocsec-${i}-${uuidv4()}`,
           seller_id: sellerId,
           title_en: `Order Security Book ${i}`,
-          title_bn: `অর্ডার সিকিউরিটি বই ${i}`,
+          title_bn: `à¦…à¦°à§à¦¡à¦¾à¦° à¦¸à¦¿à¦•à¦¿à¦‰à¦°à¦¿à¦Ÿà¦¿ à¦¬à¦‡ ${i}`,
           description: 'Test book for order & courier trust hardening',
           condition: BookCondition.GOOD as any,
           price: 300 + i * 20,
@@ -437,7 +434,7 @@ describe('Order & Courier Trust Hardening (Issues 1-5)', () => {
   });
 
   // ==========================================================================
-  // Issue 5: Delivery fee from config/courier rate, not hardcoded ৳60
+  // Issue 5: Delivery fee from config/courier rate, not hardcoded à§³60
   // ==========================================================================
   describe('Issue 5: Config & courier rate driven delivery fee', () => {
     it('computes outside-Dhaka delivery fee from courier rate instead of hardcoded 60', async () => {

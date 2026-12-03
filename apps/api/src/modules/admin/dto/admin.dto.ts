@@ -1,4 +1,4 @@
-import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class ResolveDisputeDto {
   @IsIn(['refund_buyer', 'release_to_seller'])
@@ -8,4 +8,12 @@ export class ResolveDisputeDto {
   @IsString()
   @MaxLength(1000)
   resolution_notes?: string;
+}
+
+export class AdminResetPasswordDto {
+  @IsNotEmpty()
+  @IsString()
+  @MinLength(8)
+  @MaxLength(128)
+  new_password: string;
 }

@@ -50,7 +50,7 @@ describe('Disputes, Payout Admin Flows & Scheduled Jobs Integration (Postgres)',
         id: `b-dpc-${uuidv4()}`,
         seller_id: sellerId,
         title_en: 'Dispute Payout Test Book',
-        title_bn: 'ডিসপিউট টেস্ট বই',
+        title_bn: 'à¦¡à¦¿à¦¸à¦ªà¦¿à¦‰à¦Ÿ à¦Ÿà§‡à¦¸à§à¦Ÿ à¦¬à¦‡',
         description: 'Integration test book',
         condition: BookCondition.GOOD as any,
         price,
@@ -103,22 +103,22 @@ describe('Disputes, Payout Admin Flows & Scheduled Jobs Integration (Postgres)',
 
     await prisma.user.createMany({
       data: [
-        { id: buyerId, email: `${buyerId}@test.local`, name: 'DPC Buyer', role: 'buyer', email_verified_at: new Date(), token_version: 1 },
-        { id: sellerId, email: `${sellerId}@test.local`, name: 'DPC Seller', role: 'seller', email_verified_at: new Date(), token_version: 1 },
-        { id: adminId, email: `${adminId}@test.local`, name: 'DPC Admin', role: 'admin', email_verified_at: new Date(), token_version: 1 },
+        { id: buyerId, username: buyerId, name: 'DPC Buyer', role: 'buyer', token_version: 1 },
+        { id: sellerId, username: sellerId, name: 'DPC Seller', role: 'seller', token_version: 1 },
+        { id: adminId, username: adminId, name: 'DPC Admin', role: 'admin', token_version: 1 },
       ],
     });
 
     buyerToken = jwtService.sign(
-      { sub: buyerId, email: `${buyerId}@test.local`, role: 'buyer', token_version: 1 },
+      { sub: buyerId, username: `${buyerId}@test.local`, role: 'buyer', token_version: 1 },
       { secret: TEST_ACCESS_SECRET, expiresIn: '1h' },
     );
     sellerToken = jwtService.sign(
-      { sub: sellerId, email: `${sellerId}@test.local`, role: 'seller', token_version: 1 },
+      { sub: sellerId, username: `${sellerId}@test.local`, role: 'seller', token_version: 1 },
       { secret: TEST_ACCESS_SECRET, expiresIn: '1h' },
     );
     adminToken = jwtService.sign(
-      { sub: adminId, email: `${adminId}@test.local`, role: 'admin', token_version: 1 },
+      { sub: adminId, username: `${adminId}@test.local`, role: 'admin', token_version: 1 },
       { secret: TEST_ACCESS_SECRET, expiresIn: '1h' },
     );
   }, 30000);

@@ -1,4 +1,4 @@
-import { ConflictException, BadRequestException } from '@nestjs/common';
+﻿import { ConflictException, BadRequestException } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../common/prisma.service';
 import { createTestPrismaService } from './test-db.helper';
@@ -29,7 +29,7 @@ describe('Money Operations Concurrency & Idempotency Integration (Postgres)', ()
     const user = await prisma.user.create({
       data: {
         id,
-        email: `${id}@test.boihat.local`,
+        username: `${id}@test.boihat.local`,
         name: `Test ${role} ${id.slice(-6)}`,
         role,
         city: 'Dhaka',
@@ -46,7 +46,7 @@ describe('Money Operations Concurrency & Idempotency Integration (Postgres)', ()
         id,
         seller_id: sellerId,
         title_en: `Concurrency Book ${id.slice(-6)}`,
-        title_bn: `কনকারেন্সি বই ${id.slice(-6)}`,
+        title_bn: `à¦•à¦¨à¦•à¦¾à¦°à§‡à¦¨à§à¦¸à¦¿ à¦¬à¦‡ ${id.slice(-6)}`,
         description: 'Integration test book for transactional money operations',
         condition: BookCondition.GOOD as any,
         price,

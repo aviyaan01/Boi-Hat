@@ -1,4 +1,4 @@
-import { v4 as uuidv4 } from 'uuid';
+﻿import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../../common/prisma.service';
 import { createTestPrismaService } from '../../test/test-db.helper';
 import { OrdersRepository } from './orders.repository';
@@ -24,7 +24,7 @@ describe('Order Processing & Buyer Protection Logic', () => {
         id,
         seller_id: sellerId,
         title_en: 'Order Test Book',
-        title_bn: 'অর্ডার টেস্ট বই',
+        title_bn: 'à¦…à¦°à§à¦¡à¦¾à¦° à¦Ÿà§‡à¦¸à§à¦Ÿ à¦¬à¦‡',
         description: 'Test book for order processing',
         condition: BookCondition.GOOD as any,
         price,
@@ -46,8 +46,8 @@ describe('Order Processing & Buyer Protection Logic', () => {
 
     await prisma.user.createMany({
       data: [
-        { id: sellerId, email: `${sellerId}@test.local`, name: 'Order Seller', role: 'seller' },
-        { id: buyerId, email: `${buyerId}@test.local`, name: 'Order Buyer', role: 'buyer' },
+        { id: sellerId, username: `${sellerId}@test.local`, name: 'Order Seller', role: 'seller' },
+        { id: buyerId, username: `${buyerId}@test.local`, name: 'Order Buyer', role: 'buyer' },
       ],
     });
   }, 30000);

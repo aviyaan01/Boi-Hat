@@ -94,7 +94,6 @@ export class PaymentsService {
       adPackage: dto.ad_package,
       customerName: user.name || 'Boi-Hat Customer',
       customerPhone: user.phone || undefined,
-      customerEmail: user.email || undefined,
       productName,
       category: 'Books & Marketplace Services',
     });

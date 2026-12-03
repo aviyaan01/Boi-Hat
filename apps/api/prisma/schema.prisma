@@ -124,60 +124,58 @@ enum AuthorRequestStatus {
 }
 
 model User {
-  id                String    @id @default(uuid())
-  phone             String?   @unique
-  name              String?
-  username          String?   @unique
-  email             String?   @unique
-  role              Role      @default(buyer)
-  status            String    @default("active")
-  avatar_url        String?
-  city              String?   @default("Dhaka")
-  area              String?
-  rating_avg        Decimal   @default(0.0) @db.Decimal(3, 2)
-  rating_count      Int       @default(0)
-  is_phone_verified Boolean   @default(false)
-  email_verified_at DateTime?
-  is_banned         Boolean   @default(false)
-  token_version     Int       @default(1)
-  created_at        DateTime  @default(now())
-  updated_at        DateTime  @updatedAt
+  id                    String    @id @default(uuid())
+  phone                 String?   @unique
+  name                  String?
+  username              String?   @unique
+  password_hash         String?
+  role                  Role      @default(buyer)
+  status                String    @default("active")
+  avatar_url            String?
+  city                  String?   @default("Dhaka")
+  area                  String?
+  rating_avg            Decimal   @default(0.0) @db.Decimal(3, 2)
+  rating_count          Int       @default(0)
+  is_phone_verified     Boolean   @default(false)
+  is_banned             Boolean   @default(false)
+  token_version         Int       @default(1)
+  failed_login_attempts Int       @default(0)
+  locked_until          DateTime?
+  created_at            DateTime  @default(now())
+  updated_at            DateTime  @updatedAt
 
-  shop              Shop?
-  books             Book[]              @relation("UserBooks")
-  wishlists         Wishlist[]
-  saved_searches    SavedSearch[]
-  user_preferences  UserPreference[]
-  behavior_events   UserBehaviorEvent[]
-  buyer_orders      Order[]             @relation("BuyerOrders")
-  seller_orders     Order[]             @relation("SellerOrders")
-  sent_messages     Message[]           @relation("SentMessages")
-  buyer_threads     Conversation[]      @relation("BuyerConversations")
-  seller_threads    Conversation[]      @relation("SellerConversations")
-  disputes_raised   Dispute[]           @relation("RaisedDisputes")
-  reviews_given     Review[]            @relation("ReviewsGiven")
-  reviews_received  Review[]            @relation("ReviewsReceived")
-  notifications     Notification[]
-  reports_made      Report[]            @relation("ReportsMade")
-  wallet            SellerWallet?
+  shop                  Shop?
+  books                 Book[]              @relation("UserBooks")
+  wishlists             Wishlist[]
+  saved_searches        SavedSearch[]
+  user_preferences      UserPreference[]
+  behavior_events       UserBehaviorEvent[]
+  buyer_orders          Order[]             @relation("BuyerOrders")
+  seller_orders         Order[]             @relation("SellerOrders")
+  sent_messages         Message[]           @relation("SentMessages")
+  buyer_threads         Conversation[]      @relation("BuyerConversations")
+  seller_threads        Conversation[]      @relation("SellerConversations")
+  disputes_raised       Dispute[]           @relation("RaisedDisputes")
+  reviews_given         Review[]            @relation("ReviewsGiven")
+  reviews_received      Review[]            @relation("ReviewsReceived")
+  notifications         Notification[]
+  reports_made          Report[]            @relation("ReportsMade")
+  wallet                SellerWallet?
+  recovery_codes        RecoveryCode[]
 
   @@map("users")
 }
 
-model EmailVerification {
-  id              String    @id @default(uuid())
-  email           String
-  code_hash       String
-  purpose         String
-  pending_payload Json?
-  expires_at      DateTime
-  attempts        Int       @default(0)
-  consumed_at     DateTime?
-  created_at      DateTime  @default(now())
+model RecoveryCode {
+  id         String    @id @default(uuid())
+  user_id    String
+  user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  code_hash  String
+  used_at    DateTime?
+  created_at DateTime  @default(now())
 
-  @@index([email, purpose])
-  @@index([expires_at])
-  @@map("email_verifications")
+  @@index([user_id])
+  @@map("recovery_codes")
 }
 
 model AuthRateLimit {

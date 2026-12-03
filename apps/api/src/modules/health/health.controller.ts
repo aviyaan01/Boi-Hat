@@ -1,14 +1,10 @@
-import { Controller, Get, Res, HttpStatus, Optional } from '@nestjs/common';
+import { Controller, Get, Res, HttpStatus } from '@nestjs/common';
 import { Response } from 'express';
 import { PrismaService } from '../../common/prisma.service';
-import { EmailService } from '../email/email.service';
 
 @Controller('health')
 export class HealthController {
-  constructor(
-    private readonly prisma: PrismaService,
-    @Optional() private readonly emailService?: EmailService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   private async checkDb(): Promise<'ok' | 'down'> {
     if (!this.prisma.isConnected) {
@@ -28,35 +24,25 @@ export class HealthController {
   @Get()
   async getHealth(@Res() res: Response) {
     const dbStatus = await this.checkDb();
-    const email = this.emailService
-      ? this.emailService.getHealthStatus()
-      : { provider: 'unknown', configured: false };
-    const emailQuota = this.emailService ? this.emailService.getDailyQuotaStatus() : undefined;
 
     return res.status(HttpStatus.OK).json({
       status: 'ok',
       service: 'boi-hat-api',
       timestamp: new Date().toISOString(),
       db: dbStatus,
-      email,
-      ...(emailQuota ? { emailQuota } : {}),
     });
   }
 
   @Get('ready')
   async getReadiness(@Res() res: Response) {
     const dbStatus = await this.checkDb();
-    const email = this.emailService
-      ? this.emailService.getHealthStatus()
-      : { provider: 'unknown', configured: false };
-    const ready = dbStatus === 'ok' && email.configured;
+    const ready = dbStatus === 'ok';
 
     return res.status(ready ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE).json({
       status: ready ? 'ready' : 'not_ready',
       service: 'boi-hat-api',
       timestamp: new Date().toISOString(),
       db: dbStatus,
-      email,
     });
   }
 }

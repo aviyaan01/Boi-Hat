@@ -78,15 +78,15 @@ describe('Full App Restart Persistence Verification (Zero In-Memory State)', () 
       const paymentsRepo = boot1.app.get(PaymentsRepository);
       const recRepo = boot1.app.get(RecommendationsRepository);
 
-      const seller = await usersRepo.createUserFromVerification({
+      const seller = await usersRepo.createUserWithPassword({
         name: 'Restart Seller',
         username: `rs_sel_${suffix}`,
-        email: `rs_sel_${suffix}@test.local`,
+        password_hash: 'test_hash_1',
       });
-      const buyer = await usersRepo.createUserFromVerification({
+      const buyer = await usersRepo.createUserWithPassword({
         name: 'Restart Buyer',
         username: `rs_buy_${suffix}`,
-        email: `rs_buy_${suffix}@test.local`,
+        password_hash: 'test_hash_2',
       });
       sellerId = seller.id;
       buyerId = buyer.id;

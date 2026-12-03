@@ -20,7 +20,7 @@ describe('Seller Wallet & 48h Dispute Escrow (Phase 3)', () => {
   let prisma: PrismaService;
   let walletRepo: WalletRepository;
   let ordersRepo: OrdersRepository;
-  let seller: { id: string; email: string; name: string };
+  let seller: { id: string; username: string; name: string };
   let buyerId: string;
   const createdBookIds: string[] = [];
 
@@ -31,7 +31,7 @@ describe('Seller Wallet & 48h Dispute Escrow (Phase 3)', () => {
         id,
         seller_id: seller.id,
         title_en: 'Wallet Test Book',
-        title_bn: 'ওয়ালেট টেস্ট বই',
+        title_bn: 'à¦“à§Ÿà¦¾à¦²à§‡à¦Ÿ à¦Ÿà§‡à¦¸à§à¦Ÿ à¦¬à¦‡',
         description: 'Test book for wallet escrow',
         condition: BookCondition.GOOD as any,
         price,
@@ -61,15 +61,15 @@ describe('Seller Wallet & 48h Dispute Escrow (Phase 3)', () => {
     const suffix = uuidv4().slice(0, 8);
     seller = {
       id: `u-wal-seller-${suffix}`,
-      email: `u-wal-seller-${suffix}@test.local`,
+      username: `u-wal-seller-${suffix}@test.local`,
       name: 'Wallet Seller',
     };
     buyerId = `u-wal-buyer-${suffix}`;
 
     await prisma.user.createMany({
       data: [
-        { id: seller.id, email: seller.email, name: seller.name, role: 'seller' },
-        { id: buyerId, email: `${buyerId}@test.local`, name: 'Wallet Buyer', role: 'buyer' },
+        { id: seller.id, username: seller.username, name: seller.name, role: 'seller' },
+        { id: buyerId, username: `${buyerId}@test.local`, name: 'Wallet Buyer', role: 'buyer' },
       ],
     });
   }, 30000);
@@ -161,7 +161,7 @@ describe('Seller Wallet & 48h Dispute Escrow (Phase 3)', () => {
     expect(updatedWallet.available_balance).toBe(250);
   });
 
-  it('should reject payout request below minimum threshold (৳100) or exceeding balance', async () => {
+  it('should reject payout request below minimum threshold (à§³100) or exceeding balance', async () => {
     await expect(
       controller.requestPayout(
         { user: seller },

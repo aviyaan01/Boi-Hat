@@ -51,7 +51,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
         status = HttpStatus.CONFLICT;
         code = 'CONFLICT';
         const target = (exception as any).meta?.target;
-        const targetStr = Array.isArray(target) ? target.join(', ') : 'username or email';
+        const targetStr = Array.isArray(target) ? target.join(', ') : 'username';
         message = `Resource collision: ${targetStr} already taken`;
       } else {
         this.logger.error(`Unhandled error on ${request.method} ${request.url}: ${exception.stack}`);

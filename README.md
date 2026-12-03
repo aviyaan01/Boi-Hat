@@ -9,9 +9,10 @@
 **Boi-Hat** (বই হাট) is a full-stack marketplace connecting book lovers, students, and bookshops across Bangladesh (Nilkhet, Bangla Bazar, Aziz Super Market, Dhanmondi, Mirpur, Uttara, and nationwide via courier).
 
 ### Key Features
-* **Email OTP + Username Authentication:**
-  * Passwordless 6-digit email verification codes (bcrypt-hashed, 5-minute expiry, DB-backed IP & email rate limits, 60-second resend cooldown).
-  * Production requires a real email provider (`EMAIL_PROVIDER=resend`, `smtp`, or `brevo`); `console` mode is restricted to development only.
+* **Username + Password Authentication & Recovery Codes (No Email Required):**
+  * `POST /auth/signup`, `POST /auth/login`, `POST /auth/recover`, `GET /auth/username-available`, `POST /auth/refresh`, `POST /auth/logout`.
+  * Passwords validated (min 8 chars, common-password blocklist) and hashed with `bcryptjs` (cost 12); generic login error on failure; per-IP + per-username rate limits and temporary account lockout after repeated failures.
+  * Generates 8 one-time recovery codes at signup (stored only as hashes, shown once) for password reset without email, plus an admin fallback password-reset endpoint (`POST /admin/users/:id/reset-password`).
   * Short-lived 15-minute JWT access tokens (kept in memory on web — never in `localStorage`) + 30-day `httpOnly` refresh cookies with `token_version` revocation and rotation.
 * **3-Level Categorization & Search:**
   * Hierarchical categories (*Academic*, *Literature*, *Religion*, *Children & Comics*, *Rare & Vintage*) and filtering by author (Bangla/English/Banglish), publisher, language, condition, price range (BDT), and city.

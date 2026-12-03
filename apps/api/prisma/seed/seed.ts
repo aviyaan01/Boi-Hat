@@ -20,77 +20,75 @@ async function main() {
     process.exit(1);
   }
 
-  // 1. Seed Users (admin is only created from ADMIN_EMAIL env var, with no hardcoded phone or OTP)
-  if (process.env.ADMIN_EMAIL && process.env.ADMIN_EMAIL.trim()) {
-    const adminEmail = process.env.ADMIN_EMAIL.trim().toLowerCase();
+  // 1. Seed Users (admin is only created from ADMIN_USERNAME + ADMIN_PASSWORD env vars)
+  if (process.env.ADMIN_USERNAME?.trim() && process.env.ADMIN_PASSWORD) {
+    const adminUsername = process.env.ADMIN_USERNAME.trim().toLowerCase();
+    const adminHash = await bcrypt.hash(process.env.ADMIN_PASSWORD, 12);
     await prisma.user.upsert({
-      where: { email: adminEmail },
-      update: { role: 'admin' },
+      where: { username: adminUsername },
+      update: { role: 'admin', password_hash: adminHash },
       create: {
         name: process.env.ADMIN_NAME || 'Boi-Hat Admin',
-        email: adminEmail,
-        username: (process.env.ADMIN_USERNAME || 'boihat_admin').trim().toLowerCase(),
+        username: adminUsername,
+        password_hash: adminHash,
         role: 'admin',
         city: 'Dhaka',
         area: 'Shahbagh',
-        email_verified_at: new Date(),
       },
     });
   }
 
+  const devDemoHash = await bcrypt.hash('DevSeedPass!2026', 12);
+
   const seller1 = await prisma.user.upsert({
-    where: { email: 'tanvir@example.com' },
+    where: { username: 'tanvir_seller' },
     update: {},
     create: {
       name: 'Tanvir Ahmed (তানভীর আহমেদ)',
       username: 'tanvir_seller',
-      email: 'tanvir@example.com',
+      password_hash: devDemoHash,
       role: 'seller',
       city: 'Dhaka',
       area: 'Nilkhet',
-      email_verified_at: new Date(),
     },
   });
 
   const seller2 = await prisma.user.upsert({
-    where: { email: 'farhana@example.com' },
+    where: { username: 'farhana_seller' },
     update: {},
     create: {
       name: 'Farhana Rahman (ফারহানা রহমান)',
       username: 'farhana_seller',
-      email: 'farhana@example.com',
+      password_hash: devDemoHash,
       role: 'seller',
       city: 'Dhaka',
       area: 'Dhanmondi',
-      email_verified_at: new Date(),
     },
   });
 
   const seller3 = await prisma.user.upsert({
-    where: { email: 'kamrul@example.com' },
+    where: { username: 'kamrul_seller' },
     update: {},
     create: {
       name: 'Kamrul Hasan (কামরুল হাসান)',
       username: 'kamrul_seller',
-      email: 'kamrul@example.com',
+      password_hash: devDemoHash,
       role: 'seller',
       city: 'Dhaka',
       area: 'Bangla Bazar',
-      email_verified_at: new Date(),
     },
   });
 
   await prisma.user.upsert({
-    where: { email: 'sabbir@example.com' },
+    where: { username: 'sabbir_buyer' },
     update: {},
     create: {
       name: 'Sabbir Hossain (সাব্বির হোসেন)',
       username: 'sabbir_buyer',
-      email: 'sabbir@example.com',
+      password_hash: devDemoHash,
       role: 'buyer',
       city: 'Dhaka',
       area: 'Uttara',
-      email_verified_at: new Date(),
     },
   });
 

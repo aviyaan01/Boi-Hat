@@ -56,10 +56,10 @@ const ORDER_INCLUDE = {
     },
   },
   buyer: {
-    select: { id: true, name: true, phone: true, email: true },
+    select: { id: true, name: true, username: true, phone: true },
   },
   seller: {
-    select: { id: true, name: true, phone: true, email: true },
+    select: { id: true, name: true, username: true, phone: true },
   },
   reviews: { take: 1 },
 } as const;
@@ -447,7 +447,7 @@ export class OrdersRepository {
       where: status ? { status: status as any } : undefined,
       include: {
         order: { select: { id: true, buyer_id: true, seller_id: true, price: true, total_amount: true, order_status: true, payment_status: true } },
-        raiser: { select: { id: true, name: true, email: true } },
+        raiser: { select: { id: true, name: true, username: true } },
       },
       orderBy: { created_at: 'desc' },
     });

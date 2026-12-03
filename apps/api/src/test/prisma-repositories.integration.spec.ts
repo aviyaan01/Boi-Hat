@@ -59,10 +59,8 @@ describe('Prisma Repositories Integration (Real Postgres test_boihat schema)', (
       data: {
         name: `Test ${role} ${suffix}`,
         username: `test_${role}_${suffix}`,
-        email: `test_${role}_${suffix}@example.com`,
         role,
         city: 'Dhaka',
-        email_verified_at: new Date(),
       },
     });
     createdUserIds.push(user.id);
@@ -74,7 +72,7 @@ describe('Prisma Repositories Integration (Real Postgres test_boihat schema)', (
       const slugBase = `pg-cat-${uuidv4().slice(0, 8)}`;
       const parent = await categoriesRepo.createCategory({
         name_en: `Literature ${slugBase}`,
-        name_bn: 'সাহিত্য',
+        name_bn: 'à¦¸à¦¾à¦¹à¦¿à¦¤à§à¦¯',
         slug: slugBase,
       });
       createdCategoryIds.push(parent.id);
@@ -82,7 +80,7 @@ describe('Prisma Repositories Integration (Real Postgres test_boihat schema)', (
 
       const child = await categoriesRepo.createCategory({
         name_en: `Fiction ${slugBase}`,
-        name_bn: 'উপন্যাস',
+        name_bn: 'à¦‰à¦ªà¦¨à§à¦¯à¦¾à¦¸',
         parent_id: parent.id,
         slug: `${slugBase}-child`,
       });
@@ -110,7 +108,7 @@ describe('Prisma Repositories Integration (Real Postgres test_boihat schema)', (
       const catSlug = `pg-books-cat-${uuidv4().slice(0, 8)}`;
       const category = await categoriesRepo.createCategory({
         name_en: 'Classic Novels',
-        name_bn: 'ক্লাসিক উপন্যাস',
+        name_bn: 'à¦•à§à¦²à¦¾à¦¸à¦¿à¦• à¦‰à¦ªà¦¨à§à¦¯à¦¾à¦¸',
         slug: catSlug,
       });
       createdCategoryIds.push(category.id);
@@ -119,7 +117,7 @@ describe('Prisma Repositories Integration (Real Postgres test_boihat schema)', (
       const created = await booksRepo.createBook({
         seller_id: seller.id,
         title_en: 'Pather Panchali PG Test',
-        title_bn: 'পথের পাঁচালী',
+        title_bn: 'à¦ªà¦¥à§‡à¦° à¦ªà¦¾à¦à¦šà¦¾à¦²à§€',
         category_ids: [category.id],
         description: 'Classic Bengali novel in great condition',
         condition: BookCondition.LIKE_NEW,

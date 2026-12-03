@@ -1,4 +1,4 @@
-import { Test, TestingModule } from '@nestjs/testing';
+﻿import { Test, TestingModule } from '@nestjs/testing';
 import { v4 as uuidv4 } from 'uuid';
 import { PaymentsService } from './payments.service';
 import { SslCommerzProvider } from './sslcommerz.provider';
@@ -32,7 +32,7 @@ describe('PaymentsService (Phase 3)', () => {
         id,
         seller_id: sellerId,
         title_en: 'Payment Test Book',
-        title_bn: 'পেমেন্ট টেস্ট বই',
+        title_bn: 'à¦ªà§‡à¦®à§‡à¦¨à§à¦Ÿ à¦Ÿà§‡à¦¸à§à¦Ÿ à¦¬à¦‡',
         description: 'Test book for payments',
         condition: BookCondition.GOOD as any,
         price,
@@ -65,8 +65,8 @@ describe('PaymentsService (Phase 3)', () => {
     buyerId = `u-pay-buyer-${suffix}`;
     await prisma.user.createMany({
       data: [
-        { id: sellerId, email: `${sellerId}@test.local`, name: 'Pay Seller', role: 'seller' },
-        { id: buyerId, email: `${buyerId}@test.local`, name: 'Pay Buyer', role: 'buyer' },
+        { id: sellerId, username: `${sellerId}@test.local`, name: 'Pay Seller', role: 'seller' },
+        { id: buyerId, username: `${buyerId}@test.local`, name: 'Pay Buyer', role: 'buyer' },
       ],
     });
   }, 30000);

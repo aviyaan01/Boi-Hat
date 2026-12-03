@@ -8,7 +8,10 @@ import { PrismaService } from '../common/prisma.service';
 import { createTestPrismaService } from './test-db.helper';
 import { v4 as uuidv4 } from 'uuid';
 import * as cookieParser from 'cookie-parser';
+import * as bcrypt from 'bcryptjs';
 import { BookCondition, WeightBucket, OrderStatus, PaymentMethod } from '@boi-hat/shared-types';
+
+const E2E_PASSWORD = 'E2eTestPassword!2026';
 
 describe('Boi-Hat End-to-End User Flow (Section 17 & 20)', () => {
   let app: INestApplication;
@@ -16,9 +19,9 @@ describe('Boi-Hat End-to-End User Flow (Section 17 & 20)', () => {
   let sellerToken: string;
   let buyerToken: string;
   let adminToken: string;
-  let sellerEmail: string;
-  let buyerEmail: string;
-  let adminEmail: string;
+  let sellerUsername: string;
+  let buyerUsername: string;
+  let adminUsername: string;
   let testCategoryId: string;
   let createdBookId: string;
   let conversationId: string;
@@ -59,16 +62,16 @@ describe('Boi-Hat End-to-End User Flow (Section 17 & 20)', () => {
     await testPrisma.authRateLimit.deleteMany({ where: { key: { startsWith: 'rl:ip:' } } }).catch(() => {});
 
     const suffix = uuidv4().slice(0, 8);
+    const pwHash = await bcrypt.hash(E2E_PASSWORD, 10);
     const makeUser = async (role: 'buyer' | 'seller' | 'admin') => {
-      const email = `e2e_${role}_${suffix}@example.com`;
+      const username = `e2e_${role}_${suffix}`;
       const u = await testPrisma.user.create({
         data: {
           name: `E2E ${role}`,
-          username: `e2e_${role}_${suffix}`,
-          email,
+          username,
+          password_hash: pwHash,
           role,
           city: 'Dhaka',
-          email_verified_at: new Date(),
         },
       });
       createdUserIds.push(u.id);
@@ -78,9 +81,9 @@ describe('Boi-Hat End-to-End User Flow (Section 17 & 20)', () => {
     const s = await makeUser('seller');
     const b = await makeUser('buyer');
     const a = await makeUser('admin');
-    sellerEmail = s.email!;
-    buyerEmail = b.email!;
-    adminEmail = a.email!;
+    sellerUsername = s.username!;
+    buyerUsername = b.username!;
+    adminUsername = a.username!;
 
     const cat = await testPrisma.category.create({
       data: {
@@ -110,46 +113,27 @@ describe('Boi-Hat End-to-End User Flow (Section 17 & 20)', () => {
     if (testPrisma) await testPrisma.$disconnect();
   }, 30000);
 
-  // Step 1: Login via Email Verification (Seller)
-  it('Step 1: Seller requests login code and logs in', async () => {
-    // Request login verification code
-    const codeRes = await request(app.getHttpServer())
-      .post('/auth/login/request-code')
-      .send({ identifier: sellerEmail })
+  // Step 1: Login via Username + Password (Seller)
+  it('Step 1: Seller logs in with username and password', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ username: sellerUsername, password: E2E_PASSWORD })
       .expect(200);
 
-    expect(codeRes.body.success).toBe(true);
-    const devCode = codeRes.body.data.dev_code;
-    expect(devCode).toBeTruthy();
-
-    // Verify login code
-    const verifyRes = await request(app.getHttpServer())
-      .post('/auth/login/verify-code')
-      .send({ identifier: sellerEmail, code: devCode })
-      .expect(200);
-
-    expect(verifyRes.body.success).toBe(true);
-    sellerToken = verifyRes.body.data.accessToken;
+    expect(loginRes.body.success).toBe(true);
+    sellerToken = loginRes.body.data.accessToken;
     expect(sellerToken).toBeTruthy();
   });
 
-  // Step 2: Login via Email Verification (Buyer)
-  it('Step 2: Buyer requests login code and logs in', async () => {
-    const codeRes = await request(app.getHttpServer())
-      .post('/auth/login/request-code')
-      .send({ identifier: buyerEmail })
+  // Step 2: Login via Username + Password (Buyer)
+  it('Step 2: Buyer logs in with username and password', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ username: buyerUsername, password: E2E_PASSWORD })
       .expect(200);
 
-    const devCode = codeRes.body.data.dev_code;
-    expect(devCode).toBeTruthy();
-
-    const verifyRes = await request(app.getHttpServer())
-      .post('/auth/login/verify-code')
-      .send({ identifier: buyerEmail, code: devCode })
-      .expect(200);
-
-    expect(verifyRes.body.success).toBe(true);
-    buyerToken = verifyRes.body.data.accessToken;
+    expect(loginRes.body.success).toBe(true);
+    buyerToken = loginRes.body.data.accessToken;
     expect(buyerToken).toBeTruthy();
   });
 
@@ -198,13 +182,9 @@ describe('Boi-Hat End-to-End User Flow (Section 17 & 20)', () => {
     expect(createRes.body.data.images).toHaveLength(3);
 
     // Admin approves the newly created PENDING_REVIEW listing
-    const adminReq = await request(app.getHttpServer())
-      .post('/auth/login/request-code')
-      .send({ identifier: adminEmail })
-      .expect(200);
     const adminVerify = await request(app.getHttpServer())
-      .post('/auth/login/verify-code')
-      .send({ identifier: adminEmail, code: adminReq.body.data.dev_code })
+      .post('/auth/login')
+      .send({ username: adminUsername, password: E2E_PASSWORD })
       .expect(200);
     adminToken = adminVerify.body.data.accessToken;
     await request(app.getHttpServer())

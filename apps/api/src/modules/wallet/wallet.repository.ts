@@ -259,7 +259,7 @@ export class WalletRepository {
             id: true,
             user_id: true,
             available_balance: true,
-            user: { select: { id: true, name: true, email: true } },
+            user: { select: { id: true, name: true, username: true } },
           },
         },
       },

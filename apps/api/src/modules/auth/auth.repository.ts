@@ -88,66 +88,30 @@ export class AuthRepository {
     }
   }
 
-  async createEmailVerification(data: {
-    email: string;
-    code_hash: string;
-    purpose: 'signup' | 'login';
-    pending_payload?: any;
-    expires_at: Date;
-  }) {
-    const lowerEmail = data.email.trim().toLowerCase();
-
-    return this.prisma.$transaction(async (tx) => {
-      // Invalidate any prior unconsumed codes for same email + purpose
-      await tx.emailVerification.updateMany({
-        where: {
-          email: lowerEmail,
-          purpose: data.purpose,
-          consumed_at: null,
-        },
-        data: { consumed_at: new Date() },
-      });
-
-      return tx.emailVerification.create({
-        data: {
-          email: lowerEmail,
-          code_hash: data.code_hash,
-          purpose: data.purpose,
-          pending_payload: data.pending_payload ?? undefined,
-          expires_at: data.expires_at,
-          attempts: 0,
-        },
-      });
-    }, TX_OPTIONS);
+  async createRecoveryCodes(userId: string, codeHashes: string[]): Promise<void> {
+    if (!codeHashes.length) return;
+    await this.prisma.recoveryCode.createMany({
+      data: codeHashes.map((code_hash) => ({
+        user_id: userId,
+        code_hash,
+      })),
+    });
   }
 
-  async findActiveVerification(email: string, purpose: 'signup' | 'login') {
-    const lowerEmail = email.trim().toLowerCase();
-    return this.prisma.emailVerification.findFirst({
+  async getUnusedRecoveryCodes(userId: string) {
+    return this.prisma.recoveryCode.findMany({
       where: {
-        email: lowerEmail,
-        purpose,
-        consumed_at: null,
+        user_id: userId,
+        used_at: null,
       },
-      orderBy: { created_at: 'desc' },
+      orderBy: { created_at: 'asc' },
     });
   }
 
-  async incrementVerificationAttempts(id: string) {
-    return this.prisma.emailVerification.update({
+  async markRecoveryCodeUsed(id: string): Promise<void> {
+    await this.prisma.recoveryCode.update({
       where: { id },
-      data: { attempts: { increment: 1 } },
+      data: { used_at: new Date() },
     });
-  }
-
-  async consumeVerification(id: string) {
-    return this.prisma.emailVerification.update({
-      where: { id },
-      data: { consumed_at: new Date() },
-    });
-  }
-
-  async deleteVerificationById(id: string) {
-    await this.prisma.emailVerification.delete({ where: { id } }).catch(() => {});
   }
 }

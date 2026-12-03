@@ -128,7 +128,6 @@ export interface UserProfile {
   id: string;
   name: string | null;
   username: string | null;
-  email: string | null;
   phone?: string | null;
   role: Role;
   avatar_url: string | null;
@@ -137,7 +136,6 @@ export interface UserProfile {
   rating_avg: number;
   rating_count: number;
   is_phone_verified?: boolean;
-  email_verified_at?: string | null;
   status?: string;
   is_banned: boolean;
   created_at: string;
@@ -150,35 +148,24 @@ export interface UsernameAvailabilityQuery {
 export interface UsernameAvailabilityResponse {
   available: boolean;
   username: string;
-  suggestions?: string[];
   message?: string;
 }
 
-export interface SignupRequestCodeDto {
-  name: string;
+export interface SignupDto {
+  full_name: string;
   username: string;
-  email: string;
+  password: string;
 }
 
-export interface SignupVerifyCodeDto {
-  email: string;
-  code: string;
+export interface LoginDto {
+  username: string;
+  password: string;
 }
 
-export interface LoginRequestCodeDto {
-  identifier: string;
-}
-
-export interface LoginVerifyCodeDto {
-  identifier: string;
-  code: string;
-}
-
-export interface AuthCodeResponse {
-  message: string;
-  expires_in_seconds: number;
-  resend_cooldown_seconds: number;
-  dev_code?: string;
+export interface RecoverAccountDto {
+  username: string;
+  recovery_code: string;
+  new_password: string;
 }
 
 export interface AuthSessionResponse {
@@ -186,6 +173,7 @@ export interface AuthSessionResponse {
   accessToken: string;
   refreshToken: string;
   isNewUser?: boolean;
+  recovery_codes?: string[];
 }
 
 export interface PublicSellerProfile {

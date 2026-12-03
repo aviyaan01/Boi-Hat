@@ -14,11 +14,13 @@ import { PrismaService } from '../../common/prisma.service';
 import { BooksRepository } from '../books/books.repository';
 import { OrdersRepository } from '../orders/orders.repository';
 import { WalletRepository } from '../wallet/wallet.repository';
+import { UsersRepository } from '../users/users.repository';
 import { JwtAuthGuard } from '../../common/jwt-auth.guard';
 import { RolesGuard } from '../../common/roles.guard';
 import { Roles } from '../../common/roles.decorator';
 import { Role, BookStatus } from '@boi-hat/shared-types';
-import { ResolveDisputeDto } from './dto/admin.dto';
+import { AdminResetPasswordDto, ResolveDisputeDto } from './dto/admin.dto';
+import { hashPassword, validatePasswordStrength } from '../auth/password-policy';
 
 @Controller('admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -29,7 +31,27 @@ export class AdminController {
     private readonly booksRepo: BooksRepository,
     private readonly ordersRepo: OrdersRepository,
     private readonly walletRepo: WalletRepository,
+    private readonly usersRepo: UsersRepository,
   ) {}
+
+  @Post('users/:id/reset-password')
+  async resetUserPassword(
+    @Param('id') id: string,
+    @Body() body: AdminResetPasswordDto,
+  ) {
+    const user = await this.usersRepo.getUserById(id);
+    if (!user) throw new NotFoundException('User not found');
+
+    validatePasswordStrength(body.new_password, user.username || undefined);
+    const passwordHash = await hashPassword(body.new_password);
+    await this.usersRepo.updatePasswordAndRevokeSessions(id, passwordHash);
+
+    return {
+      success: true,
+      user_id: id,
+      message: 'Password reset and all active sessions revoked.',
+    };
+  }
 
   @Get('books/pending')
   async getPendingBooks() {

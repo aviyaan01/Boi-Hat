@@ -1,4 +1,4 @@
-import { v4 as uuidv4 } from 'uuid';
+﻿import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../../common/prisma.service';
 import { createTestPrismaService } from '../../test/test-db.helper';
 import { RecommendationsRepository } from './recommendations.repository';
@@ -22,8 +22,8 @@ describe('Phase 2: Recommendations, Wishlists & Behavior Tracking', () => {
     sellerId = `u-rec-seller-${suffix}`;
     await prisma.user.createMany({
       data: [
-        { id: testUserId, email: `${testUserId}@test.local`, name: 'Rec User', role: 'buyer' },
-        { id: sellerId, email: `${sellerId}@test.local`, name: 'Rec Seller', role: 'seller' },
+        { id: testUserId, username: `${testUserId}@test.local`, name: 'Rec User', role: 'buyer' },
+        { id: sellerId, username: `${sellerId}@test.local`, name: 'Rec Seller', role: 'seller' },
       ],
     });
 
@@ -31,7 +31,7 @@ describe('Phase 2: Recommendations, Wishlists & Behavior Tracking', () => {
       data: {
         id: `a-rec-${suffix}`,
         name_en: `Humayun Ahmed ${suffix}`,
-        name_bn: `হুমায়ূন আহমেদ ${suffix}`,
+        name_bn: `à¦¹à§à¦®à¦¾à§Ÿà§‚à¦¨ à¦†à¦¹à¦®à§‡à¦¦ ${suffix}`,
         aliases: [],
       },
     });
@@ -41,7 +41,7 @@ describe('Phase 2: Recommendations, Wishlists & Behavior Tracking', () => {
       data: {
         id: `c-rec-${suffix}`,
         name_en: `Literature ${suffix}`,
-        name_bn: `সাহিত্য ${suffix}`,
+        name_bn: `à¦¸à¦¾à¦¹à¦¿à¦¤à§à¦¯ ${suffix}`,
         slug: `lit-rec-${suffix}`,
         level: 1,
       },
@@ -55,7 +55,7 @@ describe('Phase 2: Recommendations, Wishlists & Behavior Tracking', () => {
           seller_id: sellerId,
           author_id: i === 0 ? authorId : null,
           title_en: `Rec Book ${i}`,
-          title_bn: `বই ${i}`,
+          title_bn: `à¦¬à¦‡ ${i}`,
           description: 'Recommendation test book',
           condition: BookCondition.GOOD as any,
           price: 200 + i * 20,
@@ -102,10 +102,10 @@ describe('Phase 2: Recommendations, Wishlists & Behavior Tracking', () => {
   });
 
   it('should save and delete custom search filters', async () => {
-    const query = { q: 'রবীন্দ্রনাথ', min_price: 100, max_price: 500 };
+    const query = { q: 'à¦°à¦¬à§€à¦¨à§à¦¦à§à¦°à¦¨à¦¾à¦¥', min_price: 100, max_price: 500 };
     const saved = await recRepo.saveSearch(testUserId, query, true);
     expect(saved.id).toBeTruthy();
-    expect((saved.query_json as any).q).toBe('রবীন্দ্রনাথ');
+    expect((saved.query_json as any).q).toBe('à¦°à¦¬à§€à¦¨à§à¦¦à§à¦°à¦¨à¦¾à¦¥');
 
     const searches = await recRepo.getSavedSearches(testUserId);
     expect(searches.length).toBe(1);

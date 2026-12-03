@@ -3,7 +3,7 @@ import 'package:boi_hat_mobile/core/auth_localizations.dart';
 import 'package:boi_hat_mobile/core/auth_validators.dart';
 
 void main() {
-  group('Username Availability - Localization & Message', () {
+  group('Username Availability - Localization & Error Mapping', () {
     test('provides correct Bengali message for inconclusive check', () {
       expect(
         AuthLocalizations.usernameInconclusive,
@@ -14,31 +14,53 @@ void main() {
     test('provides retry action label', () {
       expect(AuthLocalizations.retryCheck, 'আবার চেষ্টা করুন');
     });
+
+    test('maps specific auth errors instead of generic no internet error', () {
+      expect(
+        AuthLocalizations.mapError(Exception('Invalid username or password')),
+        contains('ইউজারনেম'),
+      );
+      expect(
+        AuthLocalizations.mapError(Exception('This password is too common')),
+        contains('পাসওয়ার্ড'),
+      );
+      expect(
+        AuthLocalizations.mapError(Exception('TimeoutException: timed out')),
+        contains('সার্ভার চালু হচ্ছে'),
+      );
+      expect(
+        AuthLocalizations.mapError(Exception('Too many login attempts')),
+        contains('অতিরিক্ত'),
+      );
+    });
   });
 
   group('Username Availability - Signup Button Logic Invariants', () {
     bool computeIsSignupButtonEnabled({
       required String name,
       required String username,
-      required String email,
+      required String password,
+      required String confirmPassword,
       required bool? usernameAvailable,
       required bool usernameInconclusive,
     }) {
       return AuthValidators.validateName(name) == null &&
           AuthValidators.validateUsername(username) == null &&
           (usernameAvailable == true || usernameInconclusive == true) &&
-          AuthValidators.validateEmail(email) == null;
+          AuthValidators.validatePassword(password, username: username) == null &&
+          AuthValidators.validateConfirmPassword(password, confirmPassword) == null;
     }
 
     const validName = 'তানভীর আহমেদ';
     const validUsername = 'tanvir_books';
-    const validEmail = 'tanvir@example.com';
+    const validPassword = 'StrongPassword!99';
 
     test('enables signup when username check is explicitly available', () {
       final enabled = computeIsSignupButtonEnabled(
         name: validName,
         username: validUsername,
-        email: validEmail,
+        password: validPassword,
+        confirmPassword: validPassword,
         usernameAvailable: true,
         usernameInconclusive: false,
       );
@@ -49,7 +71,8 @@ void main() {
       final enabled = computeIsSignupButtonEnabled(
         name: validName,
         username: validUsername,
-        email: validEmail,
+        password: validPassword,
+        confirmPassword: validPassword,
         usernameAvailable: false,
         usernameInconclusive: false,
       );
@@ -60,7 +83,8 @@ void main() {
       final enabled = computeIsSignupButtonEnabled(
         name: validName,
         username: validUsername,
-        email: validEmail,
+        password: validPassword,
+        confirmPassword: validPassword,
         usernameAvailable: null,
         usernameInconclusive: true,
       );
@@ -71,7 +95,8 @@ void main() {
       final enabled = computeIsSignupButtonEnabled(
         name: validName,
         username: validUsername,
-        email: validEmail,
+        password: validPassword,
+        confirmPassword: validPassword,
         usernameAvailable: null,
         usernameInconclusive: false,
       );
@@ -81,32 +106,35 @@ void main() {
     test('disables signup if username has syntax error even if inconclusive flag was set', () {
       final enabled = computeIsSignupButtonEnabled(
         name: validName,
-        username: '123invalid_user',
-        email: validEmail,
+        username: 'invalid.user!',
+        password: validPassword,
+        confirmPassword: validPassword,
         usernameAvailable: null,
         usernameInconclusive: true,
       );
       expect(enabled, isFalse);
     });
 
-    test('disables signup if name or email is invalid even if inconclusive check allowed username', () {
-      final invalidName = computeIsSignupButtonEnabled(
-        name: '',
-        username: validUsername,
-        email: validEmail,
-        usernameAvailable: null,
-        usernameInconclusive: true,
-      );
-      expect(invalidName, isFalse);
-
-      final invalidEmail = computeIsSignupButtonEnabled(
+    test('disables signup if password is weak or mismatched', () {
+      final weakPass = computeIsSignupButtonEnabled(
         name: validName,
         username: validUsername,
-        email: 'invalid-email',
-        usernameAvailable: null,
-        usernameInconclusive: true,
+        password: 'password123',
+        confirmPassword: 'password123',
+        usernameAvailable: true,
+        usernameInconclusive: false,
       );
-      expect(invalidEmail, isFalse);
+      expect(weakPass, isFalse);
+
+      final mismatch = computeIsSignupButtonEnabled(
+        name: validName,
+        username: validUsername,
+        password: validPassword,
+        confirmPassword: 'OtherPassword!99',
+        usernameAvailable: true,
+        usernameInconclusive: false,
+      );
+      expect(mismatch, isFalse);
     });
   });
 }

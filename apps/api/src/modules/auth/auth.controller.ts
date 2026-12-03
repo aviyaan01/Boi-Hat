@@ -12,10 +12,9 @@ import {
 } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import {
-  SignupRequestCodeDto,
-  SignupVerifyCodeDto,
-  LoginRequestCodeDto,
-  LoginVerifyCodeDto,
+  SignupDto,
+  LoginDto,
+  RecoverAccountDto,
   RefreshTokenDto,
 } from './dto/auth.dto';
 import { Response, Request } from 'express';
@@ -31,6 +30,16 @@ export class AuthController {
     return req.ip || req.socket?.remoteAddress || '127.0.0.1';
   }
 
+  private setRefreshCookie(res: Response, refreshToken: string) {
+    res.cookie('refreshToken', refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+      path: '/auth/refresh',
+    });
+  }
+
   // ==========================================================================
   // Username Availability
   // ==========================================================================
@@ -42,77 +51,45 @@ export class AuthController {
   }
 
   // ==========================================================================
-  // Signup with Email Verification
+  // Signup (username + password + one-time recovery codes)
   // ==========================================================================
-  @Post('signup/request-code')
-  @HttpCode(HttpStatus.OK)
-  async requestSignupCode(
-    @Body() dto: SignupRequestCodeDto,
+  @Post('signup')
+  @HttpCode(HttpStatus.CREATED)
+  async signup(
+    @Body() dto: SignupDto,
     @Req() req: Request,
-  ) {
-    const ip = this.extractClientIp(req);
-    return this.authService.requestSignupCode(dto, ip);
-  }
-
-  @Post('signup/verify-code')
-  @HttpCode(HttpStatus.OK)
-  async verifySignupCode(
-    @Body() dto: SignupVerifyCodeDto,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.authService.verifySignupCode(dto);
-
-    res.cookie('refreshToken', result.refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 30 * 24 * 60 * 60 * 1000,
-      path: '/auth/refresh',
-    });
-
-    return {
-      user: result.user,
-      isNewUser: result.isNewUser,
-      accessToken: result.accessToken,
-      refreshToken: result.refreshToken,
-    };
-  }
-
-  // ==========================================================================
-  // Login with Email / Username Verification
-  // ==========================================================================
-  @Post('login/request-code')
-  @HttpCode(HttpStatus.OK)
-  async requestLoginCode(
-    @Body() dto: LoginRequestCodeDto,
-    @Req() req: Request,
-  ) {
     const ip = this.extractClientIp(req);
-    return this.authService.requestLoginCode(dto, ip);
+    const result = await this.authService.signup(dto, ip);
+    this.setRefreshCookie(res, result.refreshToken);
+    return result;
   }
 
-  @Post('login/verify-code')
+  // ==========================================================================
+  // Login (username + password)
+  // ==========================================================================
+  @Post('login')
   @HttpCode(HttpStatus.OK)
-  async verifyLoginCode(
-    @Body() dto: LoginVerifyCodeDto,
+  async login(
+    @Body() dto: LoginDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.authService.verifyLoginCode(dto);
+    const ip = this.extractClientIp(req);
+    const result = await this.authService.login(dto, ip);
+    this.setRefreshCookie(res, result.refreshToken);
+    return result;
+  }
 
-    res.cookie('refreshToken', result.refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 30 * 24 * 60 * 60 * 1000,
-      path: '/auth/refresh',
-    });
-
-    return {
-      user: result.user,
-      isNewUser: result.isNewUser,
-      accessToken: result.accessToken,
-      refreshToken: result.refreshToken,
-    };
+  // ==========================================================================
+  // Account Recovery (username + recovery_code + new_password)
+  // ==========================================================================
+  @Post('recover')
+  @HttpCode(HttpStatus.OK)
+  async recover(@Body() dto: RecoverAccountDto, @Req() req: Request) {
+    const ip = this.extractClientIp(req);
+    return this.authService.recover(dto, ip);
   }
 
   // ==========================================================================
@@ -127,15 +104,7 @@ export class AuthController {
   ) {
     const token = req.cookies?.refreshToken || dto?.refreshToken;
     const tokens = await this.authService.refreshToken(token);
-
-    res.cookie('refreshToken', tokens.refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 30 * 24 * 60 * 60 * 1000,
-      path: '/auth/refresh',
-    });
-
+    this.setRefreshCookie(res, tokens.refreshToken);
     return tokens;
   }
 

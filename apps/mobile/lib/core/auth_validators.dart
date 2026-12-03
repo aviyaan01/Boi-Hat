@@ -4,7 +4,6 @@ class AuthValidators {
     'administrator',
     'support',
     'boihat',
-    'boi-hat',
     'boi_hat',
     'root',
     'api',
@@ -21,6 +20,36 @@ class AuthValidators {
     'owner',
   };
 
+  static const Set<String> commonPasswords = {
+    'password',
+    'password1',
+    'password12',
+    'password123',
+    'password1234',
+    'passw0rd',
+    '12345678',
+    '123456789',
+    '1234567890',
+    '11111111',
+    '00000000',
+    '87654321',
+    '987654321',
+    'qwerty12',
+    'qwerty123',
+    'qwertyuiop',
+    'abc12345',
+    'abcd1234',
+    'admin123',
+    'admin1234',
+    'letmein123',
+    'welcome123',
+    'iloveyou',
+    'bangladesh',
+    'bangladesh123',
+    'dhaka123',
+    'boihat123',
+  };
+
   /// Full name validation: 2-60 chars, allows Bangla and English letters, spaces, dots, parentheses, hyphens.
   static String? validateName(String? value) {
     if (value == null || value.trim().isEmpty) {
@@ -35,7 +64,6 @@ class AuthValidators {
       return 'নাম সর্বোচ্চ ৬০ অক্ষরের হতে পারবে (Maximum 60 characters)';
     }
 
-    // Unicode letters (\p{L}), marks (\p{M} for Bengali vowels/matras), spaces, dots, parentheses, hyphens
     final nameRegex = RegExp(r"^[\p{L}\p{M}\s.()'-]+$", unicode: true);
     if (!nameRegex.hasMatch(trimmed)) {
       return 'নামে শুধুমাত্র বর্ণ, স্পেস ও ডট গ্রহণযোগ্য (Only letters, spaces, and dots allowed)';
@@ -44,8 +72,7 @@ class AuthValidators {
     return null;
   }
 
-  /// Username validation: 3-20 chars, lowercase a-z, 0-9, _, .
-  /// Must start with a letter; no consecutive dots/underscores; reserved words blocked.
+  /// Username validation: 3-20 chars, lowercase letters (a-z), digits (0-9), and underscore (_).
   static String? validateUsername(String? value) {
     if (value == null || value.trim().isEmpty) {
       return 'ইউজারনেম লিখুন (Username is required)';
@@ -59,16 +86,12 @@ class AuthValidators {
       return 'ইউজারনেম সর্বোচ্চ ২০ অক্ষরের হতে পারবে (Maximum 20 characters)';
     }
 
-    if (!RegExp(r'^[a-z]').hasMatch(lower)) {
-      return 'ইউজারনেম অবশ্যই ইংরেজি অক্ষর দিয়ে শুরু হতে হবে (Must start with a letter)';
+    if (!RegExp(r'^[a-z0-9_]+$').hasMatch(lower)) {
+      return 'শুধুমাত্র ইংরেজি ছোট হাতের অক্ষর (a-z), সংখ্যা (0-9) এবং আন্ডারস্কোর (_) ব্যবহার করুন';
     }
 
-    if (!RegExp(r'^[a-z0-9_.]+$').hasMatch(lower)) {
-      return 'শুধুমাত্র ইংরেজি ছোট হাতের অক্ষর, সংখ্যা, _ এবং . ব্যবহার করুন';
-    }
-
-    if (RegExp(r'\.{2,}|_{2,}|\._|_\.').hasMatch(lower)) {
-      return 'পরপর একাধিক ডট বা আন্ডারস্কোর ব্যবহার করা যাবে না';
+    if (RegExp(r'_{2,}').hasMatch(lower)) {
+      return 'পরপর একাধিক আন্ডারস্কোর ব্যবহার করা যাবে না';
     }
 
     if (reservedUsernames.contains(lower)) {
@@ -78,50 +101,48 @@ class AuthValidators {
     return null;
   }
 
-  /// Email validation: RFC-compliant email regex.
-  static String? validateEmail(String? value) {
-    if (value == null || value.trim().isEmpty) {
-      return 'ইমেইল ঠিকানা লিখুন (Email is required)';
+  /// Password validation: min 8 chars, max 128, rejects very common passwords.
+  static String? validatePassword(String? value, {String? username}) {
+    if (value == null || value.isEmpty) {
+      return 'পাসওয়ার্ড লিখুন (Password is required)';
     }
-
-    final clean = value.trim().toLowerCase();
-    final emailRegex = RegExp(
-      r'^[a-zA-Z0-9.!#$%&’*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$',
-    );
-
-    if (!emailRegex.hasMatch(clean)) {
-      return 'সঠিক ইমেইল ঠিকানা প্রদান করুন (Enter a valid email)';
+    if (value.length < 8) {
+      return 'পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে (At least 8 characters)';
     }
-
-    return null;
-  }
-
-  /// Identifier validation (email or username)
-  static String? validateIdentifier(String? value) {
-    if (value == null || value.trim().isEmpty) {
-      return 'ইমেইল অথবা ইউজারনেম লিখুন (Enter email or username)';
+    if (value.length > 128) {
+      return 'পাসওয়ার্ড সর্বোচ্চ ১২৮ অক্ষরের হতে পারবে';
     }
-    if (value.trim().length < 3) {
-      return 'কমপক্ষে ৩ অক্ষর লিখুন';
+    final lower = value.trim().toLowerCase();
+    if (commonPasswords.contains(lower)) {
+      return 'এই পাসওয়ার্ডটি খুবই সাধারণ, আরও শক্তিশালী পাসওয়ার্ড দিন';
+    }
+    if (RegExp(r'^(.)\1+$').hasMatch(value)) {
+      return 'একই অক্ষর বারবার ব্যবহার করে পাসওয়ার্ড দেওয়া যাবে না';
+    }
+    if (username != null && username.trim().isNotEmpty && lower == username.trim().toLowerCase()) {
+      return 'পাসওয়ার্ড ইউজারনেমের মতো হওয়া যাবে না';
     }
     return null;
   }
 
-  /// Mask email for privacy display: e.g. "anika.tabassum@gmail.com" -> "an***@gmail.com"
-  static String maskEmail(String email) {
-    final clean = email.trim();
-    final atIndex = clean.indexOf('@');
-    if (atIndex <= 1) return clean;
-
-    final localPart = clean.substring(0, atIndex);
-    final domain = clean.substring(atIndex);
-
-    if (localPart.length <= 2) {
-      return '${localPart[0]}***$domain';
-    } else if (localPart.length <= 4) {
-      return '${localPart.substring(0, 2)}***$domain';
-    } else {
-      return '${localPart.substring(0, 3)}***$domain';
+  static String? validateConfirmPassword(String? password, String? confirmPassword) {
+    if (confirmPassword == null || confirmPassword.isEmpty) {
+      return 'পাসওয়ার্ড নিশ্চিত করুন (Please confirm password)';
     }
+    if (password != confirmPassword) {
+      return 'দুটি পাসওয়ার্ড মেলেনি (Passwords do not match)';
+    }
+    return null;
+  }
+
+  static String? validateRecoveryCode(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return 'রিকভারি কোড লিখুন (Recovery code is required)';
+    }
+    final clean = value.trim().replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
+    if (clean.length < 6) {
+      return 'সঠিক রিকভারি কোড লিখুন (Enter a valid recovery code)';
+    }
+    return null;
   }
 }

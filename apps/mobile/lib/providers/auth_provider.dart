@@ -45,7 +45,6 @@ class AuthProvider extends ChangeNotifier {
               }
             }
           } catch (_) {
-            // Both tokens invalid: clear session
             await ApiClient.removeTokens();
             _token = null;
             _user = null;
@@ -62,7 +61,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   // ==========================================================================
-  // Live Username Availability Check (500ms Debounce Consumer with Cancellation & Retry)
+  // Live Username Availability Check
   // ==========================================================================
   Future<Map<String, dynamic>> checkUsernameAvailable(String username) async {
     try {
@@ -76,7 +75,8 @@ class AuthProvider extends ChangeNotifier {
         'message': AuthLocalizations.usernameInconclusive,
       };
     } catch (e) {
-      debugPrint('[AuthProvider] checkUsernameAvailable caught exception for "$username": $e (${e.runtimeType})');
+      debugPrint(
+          '[AuthProvider] checkUsernameAvailable caught exception for "$username": $e (${e.runtimeType})');
       return {
         'available': null,
         'inconclusive': true,
@@ -88,50 +88,71 @@ class AuthProvider extends ChangeNotifier {
   }
 
   // ==========================================================================
-  // Signup Flow
+  // Signup (username + password -> returns 8 one-time recovery codes)
   // ==========================================================================
-  Future<Map<String, dynamic>> requestSignupCode({
-    required String name,
+  Future<List<String>?> signup({
+    required String fullName,
     required String username,
-    required String email,
+    required String password,
   }) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      final res = await ApiClient.post('/auth/signup/request-code', {
-        'name': name.trim(),
+      final res = await ApiClient.post('/auth/signup', {
+        'full_name': fullName.trim(),
         'username': username.trim().toLowerCase(),
-        'email': email.trim().toLowerCase(),
+        'password': password,
       });
+
+      List<String> recoveryCodes = [];
+      if (res is Map) {
+        final accessToken = res['accessToken'] ?? res['token'];
+        final refreshToken = res['refreshToken'];
+        if (accessToken != null) {
+          _token = accessToken.toString();
+          await ApiClient.setToken(_token!);
+        }
+        if (refreshToken != null) {
+          await ApiClient.setRefreshToken(refreshToken.toString());
+        }
+        if (res['user'] != null && res['user'] is Map<String, dynamic>) {
+          _user = UserModel.fromJson(res['user']);
+        }
+        if (res['recovery_codes'] is List) {
+          recoveryCodes = (res['recovery_codes'] as List)
+              .map((e) => e.toString())
+              .toList();
+        }
+      }
+
       _isLoading = false;
       notifyListeners();
-      if (res is Map<String, dynamic>) {
-        return res;
-      }
-      return {'expires_in_seconds': 300, 'resend_cooldown_seconds': 60};
+      return recoveryCodes;
     } catch (e) {
       _isLoading = false;
       _errorMessage = AuthLocalizations.mapError(e);
       notifyListeners();
-      rethrow;
+      return null;
     }
   }
 
-  Future<bool> verifySignupCode({
-    required String email,
-    required String code,
+  // ==========================================================================
+  // Login (username + password)
+  // ==========================================================================
+  Future<bool> login({
+    required String username,
+    required String password,
   }) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      final asciiCode = AuthLocalizations.toAsciiDigits(code);
-      final res = await ApiClient.post('/auth/signup/verify-code', {
-        'email': email.trim().toLowerCase(),
-        'code': asciiCode,
+      final res = await ApiClient.post('/auth/login', {
+        'username': username.trim().toLowerCase(),
+        'password': password,
       });
 
       if (res is Map) {
@@ -148,6 +169,7 @@ class AuthProvider extends ChangeNotifier {
           _user = UserModel.fromJson(res['user']);
         }
       }
+
       _isLoading = false;
       notifyListeners();
       return true;
@@ -160,83 +182,29 @@ class AuthProvider extends ChangeNotifier {
   }
 
   // ==========================================================================
-  // Login Flow
+  // Account Recovery (username + recovery_code + new_password)
   // ==========================================================================
-  Future<Map<String, dynamic>> requestLoginCode({
-    required String identifier,
+  Future<bool> recoverAccount({
+    required String username,
+    required String recoveryCode,
+    required String newPassword,
   }) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      final res = await ApiClient.post('/auth/login/request-code', {
-        'identifier': identifier.trim().toLowerCase(),
-      });
-      _isLoading = false;
-      notifyListeners();
-      if (res is Map<String, dynamic>) {
-        return res;
-      }
-      return {'expires_in_seconds': 300, 'resend_cooldown_seconds': 60};
-    } catch (e) {
-      _isLoading = false;
-      _errorMessage = AuthLocalizations.mapError(e);
-      notifyListeners();
-      rethrow;
-    }
-  }
-
-  Future<bool> verifyLoginCode({
-    required String identifier,
-    required String code,
-  }) async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
-
-    try {
-      final asciiCode = AuthLocalizations.toAsciiDigits(code);
-      final res = await ApiClient.post('/auth/login/verify-code', {
-        'identifier': identifier.trim().toLowerCase(),
-        'code': asciiCode,
+      await ApiClient.post('/auth/recover', {
+        'username': username.trim().toLowerCase(),
+        'recovery_code': recoveryCode.trim(),
+        'new_password': newPassword,
       });
 
-      if (res is Map) {
-        final accessToken = res['accessToken'] ?? res['token'];
-        final refreshToken = res['refreshToken'];
-        if (accessToken != null) {
-          _token = accessToken.toString();
-          await ApiClient.setToken(_token!);
-        }
-        if (refreshToken != null) {
-          await ApiClient.setRefreshToken(refreshToken.toString());
-        }
-        if (res['user'] != null && res['user'] is Map<String, dynamic>) {
-          _user = UserModel.fromJson(res['user']);
-        }
-      }
       _isLoading = false;
       notifyListeners();
       return true;
     } catch (e) {
       _isLoading = false;
-      _errorMessage = AuthLocalizations.mapError(e);
-      notifyListeners();
-      return false;
-    }
-  }
-
-  // ==========================================================================
-  // Quick Dev Login (Only accessible in kDebugMode)
-  // ==========================================================================
-  Future<bool> quickDevLogin({String identifier = 'tanvir@example.com'}) async {
-    if (!kDebugMode) return false;
-    try {
-      final req = await requestLoginCode(identifier: identifier);
-      final code = req['dev_code']?.toString() ?? '123456';
-      return await verifyLoginCode(identifier: identifier, code: code);
-    } catch (e) {
       _errorMessage = AuthLocalizations.mapError(e);
       notifyListeners();
       return false;
@@ -254,61 +222,5 @@ class AuthProvider extends ChangeNotifier {
     _token = null;
     _user = null;
     notifyListeners();
-  }
-
-  // ==========================================================================
-  // Legacy Phone OTP Methods (Retained)
-  // ==========================================================================
-  Future<String?> requestOtp(String phone) async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
-
-    try {
-      final res = await ApiClient.post('/auth/otp/request', {'phone': phone});
-      _isLoading = false;
-      notifyListeners();
-      if (res is Map && res['dev_otp'] != null) {
-        return res['dev_otp'].toString();
-      }
-      return null;
-    } catch (e) {
-      _isLoading = false;
-      _errorMessage = AuthLocalizations.mapError(e);
-      notifyListeners();
-      rethrow;
-    }
-  }
-
-  Future<bool> verifyOtp(String phone, String code) async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
-
-    try {
-      final res = await ApiClient.post('/auth/otp/verify', {
-        'phone': phone,
-        'code': AuthLocalizations.toAsciiDigits(code),
-      });
-
-      if (res is Map) {
-        final accessToken = res['accessToken'] ?? res['token'];
-        if (accessToken != null) {
-          _token = accessToken.toString();
-          await ApiClient.setToken(_token!);
-        }
-        if (res['user'] != null) {
-          _user = UserModel.fromJson(res['user']);
-        }
-      }
-      _isLoading = false;
-      notifyListeners();
-      return true;
-    } catch (e) {
-      _isLoading = false;
-      _errorMessage = AuthLocalizations.mapError(e);
-      notifyListeners();
-      return false;
-    }
   }
 }

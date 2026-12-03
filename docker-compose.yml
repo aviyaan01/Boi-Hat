@@ -33,8 +33,6 @@ services:
       PORT: 4000
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
-      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-console}
-      OTP_DEV_MODE: ${OTP_DEV_MODE:-false}
       NODE_ENV: development
     depends_on:
       postgres:

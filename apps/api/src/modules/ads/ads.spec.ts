@@ -16,8 +16,8 @@ describe('Ads & Boosting (Phase 3)', () => {
   let adsRepo: AdsRepository;
   let prisma: PrismaService;
   let booksRepo: BooksRepository;
-  let seller: { id: string; email: string; name: string };
-  let buyer: { id: string; email: string; name: string };
+  let seller: { id: string; username: string; name: string };
+  let buyer: { id: string; username: string; name: string };
   let testBookId: string;
 
   beforeAll(async () => {
@@ -39,19 +39,19 @@ describe('Ads & Boosting (Phase 3)', () => {
     const suffix = uuidv4().slice(0, 8);
     seller = {
       id: `u-ads-seller-${suffix}`,
-      email: `u-ads-seller-${suffix}@test.local`,
+      username: `u-ads-seller-${suffix}@test.local`,
       name: 'Ads Seller',
     };
     buyer = {
       id: `u-ads-buyer-${suffix}`,
-      email: `u-ads-buyer-${suffix}@test.local`,
+      username: `u-ads-buyer-${suffix}@test.local`,
       name: 'Ads Buyer',
     };
 
     await prisma.user.createMany({
       data: [
-        { id: seller.id, email: seller.email, name: seller.name, role: 'seller' },
-        { id: buyer.id, email: buyer.email, name: buyer.name, role: 'buyer' },
+        { id: seller.id, username: seller.username, name: seller.name, role: 'seller' },
+        { id: buyer.id, username: buyer.username, name: buyer.name, role: 'buyer' },
       ],
     });
 
@@ -60,7 +60,7 @@ describe('Ads & Boosting (Phase 3)', () => {
         id: `b-ads-${uuidv4()}`,
         seller_id: seller.id,
         title_en: 'Ads Test Book',
-        title_bn: 'অ্যাডস টেস্ট বই',
+        title_bn: 'à¦…à§à¦¯à¦¾à¦¡à¦¸ à¦Ÿà§‡à¦¸à§à¦Ÿ à¦¬à¦‡',
         description: 'Test book for ads',
         condition: BookCondition.GOOD as any,
         price: 300,

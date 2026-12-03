@@ -1,4 +1,4 @@
-import { Test, TestingModule } from '@nestjs/testing';
+﻿import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import * as request from 'supertest';
 import * as cookieParser from 'cookie-parser';
@@ -76,29 +76,27 @@ describe('Payments Security Hardening (Issues 1-5)', () => {
       data: [
         {
           id: buyerId,
-          email: buyerEmail,
+          username: buyerEmail,
           name: 'PaySec Buyer',
           role: 'buyer',
-          email_verified_at: new Date(),
           token_version: 1,
         },
         {
           id: sellerId,
-          email: sellerEmail,
+          username: sellerEmail,
           name: 'PaySec Seller',
           role: 'seller',
-          email_verified_at: new Date(),
           token_version: 1,
         },
       ],
     });
 
     buyerToken = jwtService.sign(
-      { sub: buyerId, email: buyerEmail, role: 'buyer', token_version: 1 },
+      { sub: buyerId, username: buyerEmail, role: 'buyer', token_version: 1 },
       { secret: TEST_ACCESS_SECRET, expiresIn: '1h' },
     );
     sellerToken = jwtService.sign(
-      { sub: sellerId, email: sellerEmail, role: 'seller', token_version: 1 },
+      { sub: sellerId, username: sellerEmail, role: 'seller', token_version: 1 },
       { secret: TEST_ACCESS_SECRET, expiresIn: '1h' },
     );
 
@@ -108,7 +106,7 @@ describe('Payments Security Hardening (Issues 1-5)', () => {
         id: `b-paysec-${uuidv4()}`,
         seller_id: sellerId,
         title_en: 'Payment Security Test Book',
-        title_bn: 'পেমেন্ট সিকিউরিটি বই',
+        title_bn: 'à¦ªà§‡à¦®à§‡à¦¨à§à¦Ÿ à¦¸à¦¿à¦•à¦¿à¦‰à¦°à¦¿à¦Ÿà¦¿ à¦¬à¦‡',
         description: 'Security test book',
         condition: BookCondition.GOOD as any,
         price: 380,

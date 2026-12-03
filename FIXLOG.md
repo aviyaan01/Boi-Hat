@@ -337,3 +337,15 @@ Record of each fix applied during hardening. Every entry documents the issue, th
   - `docker-compose.yml` (removed unused `redis` and `meilisearch` services, volumes, and env vars)
   - `README.md` (updated to reflect npm workspaces, Email OTP + Username auth, PostgreSQL + Prisma persistence, exact `AD_PACKAGES` prices ৳20/৳35/৳50, and `postgres`+`api`+`web` Docker Compose stack; removed inaccurate claims)
 - **How It Was Tested:** Verified `npm run build` (0 errors) and `NEXT_PUBLIC_API_URL=http://localhost:4000 npm --workspace=@boi-hat/web run build` (0 errors, 16/16 routes built).
+
+---
+
+### FIX-030: Remove Email/OTP Completely — Username + Password Auth & Recovery Codes (2026-12-04)
+- **API (`apps/api`)**:
+  - Removed `apps/api/src/modules/email/` (`email.service.ts`, `brevo-email.provider.ts`, `email.module.ts`, tests), `nodemailer` / `@types/nodemailer` dependencies, and all `EMAIL_PROVIDER` / SMTP / Brevo / Resend env checks.
+  - Added Prisma migration `20261204000000_username_password_auth/migration.sql` dropping `email`, `email_verified_at`, and `email_verifications`, and adding `password_hash`, `failed_login_attempts`, `locked_until`, case-insensitive username unique index, and `recovery_codes`.
+  - Implemented `POST /auth/signup`, `POST /auth/login`, `POST /auth/recover`, rate-limited `GET /auth/username-available`, bcrypt cost-12 password hashing + common-password blocklist + 5-failure temporary lockout + 8 one-time hashed recovery codes + `POST /admin/users/:id/reset-password`.
+  - Updated `seed-admin.ts` and `seed.ts` to use `ADMIN_USERNAME` and `ADMIN_PASSWORD` only.
+- **Mobile (`apps/mobile`, Flutter)** & **Web (`apps/web`, Next.js)**:
+  - Replaced email/OTP auth UI with username + password signup/login, show/hide toggles, live username availability check, one-time recovery codes screen (copy button + required saved confirmation checkbox), and forgot-password recovery flow.
+- **Configs & Docs**: Cleaned `README.md`, `.env.example`, `render.yaml`, and `docker-compose.yml`.

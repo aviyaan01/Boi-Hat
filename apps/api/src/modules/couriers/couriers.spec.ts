@@ -26,8 +26,8 @@ describe('Couriers & Logistics Integration (Phase 4)', () => {
   let prisma: PrismaService;
   let ordersRepo: OrdersRepository;
   let walletRepo: WalletRepository;
-  let seller: { id: string; email: string; name: string; phone: string };
-  let buyer: { id: string; email: string; name: string; phone: string };
+  let seller: { id: string; username: string; name: string; phone: string };
+  let buyer: { id: string; username: string; name: string; phone: string };
   const createdBookIds: string[] = [];
 
   async function createBook(price = 360) {
@@ -37,7 +37,7 @@ describe('Couriers & Logistics Integration (Phase 4)', () => {
         id,
         seller_id: seller.id,
         title_en: 'Courier Test Book',
-        title_bn: 'কুরিয়ার টেস্ট বই',
+        title_bn: 'à¦•à§à¦°à¦¿à§Ÿà¦¾à¦° à¦Ÿà§‡à¦¸à§à¦Ÿ à¦¬à¦‡',
         description: 'Test book for courier integration',
         condition: BookCondition.GOOD as any,
         price,
@@ -78,21 +78,21 @@ describe('Couriers & Logistics Integration (Phase 4)', () => {
     const suffix = uuidv4().slice(0, 8);
     seller = {
       id: `u-cour-seller-${suffix}`,
-      email: `u-cour-seller-${suffix}@test.local`,
+      username: `u-cour-seller-${suffix}@test.local`,
       name: 'Courier Seller',
       phone: '01711000001',
     };
     buyer = {
       id: `u-cour-buyer-${suffix}`,
-      email: `u-cour-buyer-${suffix}@test.local`,
+      username: `u-cour-buyer-${suffix}@test.local`,
       name: 'Courier Buyer',
       phone: '01711000002',
     };
 
     await prisma.user.createMany({
       data: [
-        { id: seller.id, email: seller.email, name: seller.name, role: 'seller' },
-        { id: buyer.id, email: buyer.email, name: buyer.name, role: 'buyer' },
+        { id: seller.id, username: seller.username, name: seller.name, role: 'seller' },
+        { id: buyer.id, username: buyer.username, name: buyer.name, role: 'buyer' },
       ],
     });
   }, 30000);
