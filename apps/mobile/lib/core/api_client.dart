@@ -4,14 +4,16 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiClient {
-  // Compile-time default public HTTPS URL. Override via --dart-define=API_BASE_URL=https://...
-  static const String _envBaseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'https://boi-hat-api.onrender.com',
-  );
+  // Compile-time public HTTPS URL. Supports --dart-define=API_URL=... or API_BASE_URL=...
+  static const String _envApiUrl = String.fromEnvironment('API_URL', defaultValue: '');
+  static const String _envApiBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: '');
+  static const String _defaultProdUrl = 'https://boi-hat.onrender.com';
+  static String get _envBaseUrl =>
+      _envApiUrl.isNotEmpty ? _envApiUrl : (_envApiBaseUrl.isNotEmpty ? _envApiBaseUrl : _defaultProdUrl);
   static const int _defaultPort = 4000;
 
   static String? _customBaseUrl;
@@ -42,7 +44,7 @@ class ApiClient {
       return url;
     }
 
-    if (_envBaseUrl.isNotEmpty && _envBaseUrl != 'https://boi-hat-api.onrender.com') {
+    if (_envBaseUrl.isNotEmpty && _envBaseUrl != _defaultProdUrl) {
       return _envBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
     }
 
@@ -69,7 +71,7 @@ class ApiClient {
     if (_hasExplicitDebugOverride && _customBaseUrl != null && _customBaseUrl!.trim().isNotEmpty) {
       return _customBaseUrl!.trim().replaceAll(RegExp(r'/+$'), '');
     }
-    if (_envBaseUrl.isNotEmpty && _envBaseUrl != 'https://boi-hat-api.onrender.com') {
+    if (_envBaseUrl.isNotEmpty && _envBaseUrl != _defaultProdUrl) {
       return _envBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
     }
     if (_customBaseUrl != null && _customBaseUrl!.trim().isNotEmpty) {
@@ -540,6 +542,65 @@ class ApiClient {
       } on http.ClientException catch (e) {
         debugPrint('[ApiClient] PATCH $uri ClientException: ${e.message}');
         throw Exception('কানেকশন ত্রুটি: $baseUrl এ সংযোগ পাওয়া যায়নি। (${e.message})');
+      }
+    });
+  }
+
+  static MediaType _imageMediaType(String filePath) {
+    final lower = filePath.toLowerCase();
+    if (lower.endsWith('.png')) return MediaType('image', 'png');
+    if (lower.endsWith('.webp')) return MediaType('image', 'webp');
+    return MediaType('image', 'jpeg');
+  }
+
+  /// Uploads a single image file via multipart POST /uploads/image and returns its secure URL.
+  static Future<String> uploadImage(File file) async {
+    return _withColdStartIndicator(() async {
+      final uri = Uri.parse('$baseUrl/uploads/image');
+
+      Future<http.Response> sendOnce() async {
+        final token = await getToken();
+        final request = http.MultipartRequest('POST', uri);
+        if (token != null) {
+          request.headers['Authorization'] = 'Bearer $token';
+        }
+        request.headers['Accept'] = 'application/json';
+        request.files.add(
+          await http.MultipartFile.fromPath(
+            'file',
+            file.path,
+            contentType: _imageMediaType(file.path),
+          ),
+        );
+        final streamed = await request.send().timeout(_receiveTimeout);
+        return http.Response.fromStream(streamed).timeout(_receiveTimeout);
+      }
+
+      try {
+        var response = await sendOnce();
+        if (response.statusCode == 401) {
+          final refreshed = await _refreshTokenSynchronized();
+          if (refreshed) {
+            response = await sendOnce();
+          }
+        }
+        final data = _handleResponse(response);
+        if (data is Map) {
+          final url = data['secure_url'] ?? data['url'];
+          if (url != null && url.toString().isNotEmpty) {
+            return url.toString();
+          }
+        }
+        throw Exception('ছবি আপলোডের উত্তর সঠিক নয়। আবার চেষ্টা করুন।');
+      } on SocketException catch (e) {
+        debugPrint('[ApiClient] UPLOAD $uri SocketException: ${e.message}');
+        throw Exception('সার্ভারে সংযোগ করা সম্ভব হয়নি। ইন্টারনেট কানেকশন চেক করুন।');
+      } on TimeoutException {
+        debugPrint('[ApiClient] UPLOAD $uri TimeoutException');
+        throw Exception('সার্ভার চালু হচ্ছে অথবা নেটওয়ার্ক ধীর। অনুগ্রহ করে আবার চেষ্টা করুন।');
+      } on http.ClientException catch (e) {
+        debugPrint('[ApiClient] UPLOAD $uri ClientException: ${e.message}');
+        throw Exception('ছবি আপলোড করতে সংযোগ ত্রুটি হয়েছে। আবার চেষ্টা করুন।');
       }
     });
   }

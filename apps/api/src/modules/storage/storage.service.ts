@@ -6,7 +6,7 @@ import { LocalStorageProvider } from './local-storage.provider';
 import { NeonStorageProvider } from './neon-storage.provider';
 
 const ALLOWED_UPLOAD_FOLDERS = new Set(['boihat/books', 'boihat/avatars', 'boihat/shops']);
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
 export function detectImageMimeByMagicBytes(buffer: Buffer): 'image/jpeg' | 'image/png' | 'image/webp' | null {
   if (!buffer || buffer.length < 12) {
@@ -81,7 +81,7 @@ export class StorageService implements StorageProvider, OnModuleInit {
       throw new BadRequestException('No image file buffer provided for upload');
     }
     if (file.size > MAX_UPLOAD_BYTES || file.buffer.length > MAX_UPLOAD_BYTES) {
-      throw new BadRequestException('ছবির সাইজ সর্বোচ্চ ৫ মেগাবাইট (MB) হতে পারে');
+      throw new BadRequestException('ছবির সাইজ সর্বোচ্চ ১৫ মেগাবাইট (MB) হতে পারে (Max 15 MB per image)');
     }
 
     // Validate real file type by magic bytes (never trust client Content-Type alone)

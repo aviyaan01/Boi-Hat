@@ -8,6 +8,8 @@ class BooksProvider extends ChangeNotifier {
   List<BookModel> _recommendedBooks = [];
   List<CategoryModel> _categories = [];
   bool _isLoading = false;
+  bool _isCategoriesLoading = false;
+  String? _categoriesError;
   String? _errorMessage;
 
   List<BookModel> get books => _books;
@@ -15,10 +17,48 @@ class BooksProvider extends ChangeNotifier {
   List<BookModel> get recommendedBooks => _recommendedBooks;
   List<CategoryModel> get categories => _categories;
   bool get isLoading => _isLoading;
+  bool get isCategoriesLoading => _isCategoriesLoading;
+  String? get categoriesError => _categoriesError;
   String? get errorMessage => _errorMessage;
 
   BooksProvider() {
     fetchHomeFeed();
+  }
+
+  Future<void> fetchCategories() async {
+    _isCategoriesLoading = true;
+    _categoriesError = null;
+    notifyListeners();
+
+    try {
+      final catData = await ApiClient.get('/categories/tree');
+      final List<CategoryModel> flattened = [];
+
+      void collect(dynamic item) {
+        if (item is Map<String, dynamic>) {
+          flattened.add(CategoryModel.fromJson(item));
+          if (item['children'] is List) {
+            for (final child in (item['children'] as List)) {
+              collect(child);
+            }
+          }
+        }
+      }
+
+      if (catData is List) {
+        for (final item in catData) {
+          collect(item);
+        }
+      }
+      _categories = flattened;
+      _isCategoriesLoading = false;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[BooksProvider] fetchCategories failed: $e');
+      _isCategoriesLoading = false;
+      _categoriesError = e.toString().replaceAll('Exception: ', '');
+      notifyListeners();
+    }
   }
 
   Future<void> fetchHomeFeed() async {
@@ -28,12 +68,7 @@ class BooksProvider extends ChangeNotifier {
 
     try {
       // 1. Fetch categories
-      try {
-        final catData = await ApiClient.get('/categories/tree');
-        if (catData is List) {
-          _categories = catData.map((c) => CategoryModel.fromJson(c)).toList();
-        }
-      } catch (_) {}
+      await fetchCategories();
 
       // 2. Fetch general books
       final booksData = await ApiClient.get('/books?limit=20');
