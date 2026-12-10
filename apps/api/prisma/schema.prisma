@@ -140,6 +140,7 @@ model User {
   is_banned         Boolean   @default(false)
   otp_code          String?
   otp_expires_at    DateTime?
+  password_hash     String?
   token_version     Int       @default(1)
   created_at        DateTime  @default(now())
   updated_at        DateTime  @updatedAt

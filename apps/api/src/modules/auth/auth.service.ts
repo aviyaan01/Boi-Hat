@@ -547,4 +547,79 @@ export class AuthService {
       refreshToken: tokens.refreshToken,
     };
   }
+
+  private sanitizeUser(user: any) {
+    if (!user) return user;
+    const { password_hash, otp_code, ...safe } = user;
+    return safe;
+  }
+
+  // ==========================================================================
+  // 6. Email / Username + Password Login & Signup
+  // ==========================================================================
+  async loginWithPassword(dto: { identifier: string; password: string }) {
+    const identifier = (dto.identifier || '').trim().toLowerCase();
+    const password = dto.password || '';
+
+    const user = await this.db.getUserByIdentifier(identifier);
+    if (!user) {
+      throw new UnauthorizedException('ভুল ইমেইল/ইউজারনেম অথবা পাসওয়ার্ড।');
+    }
+
+    if (user.is_banned) {
+      throw new UnauthorizedException('আপনার অ্যাকাউন্টটি সাময়িকভাবে স্থগিত করা হয়েছে।');
+    }
+
+    if (!user.password_hash) {
+      throw new UnauthorizedException('এই অ্যাকাউন্টে পাসওয়ার্ড সেট করা নেই। ইমেইল কোড (OTP) দিয়ে লগইন করুন।');
+    }
+
+    const isValid = await bcrypt.compare(password, user.password_hash);
+    if (!isValid) {
+      throw new UnauthorizedException('ভুল ইমেইল/ইউজারনেম অথবা পাসওয়ার্ড।');
+    }
+
+    const tokens = this.generateTokens(user);
+    return {
+      user: this.sanitizeUser(user),
+      isNewUser: false,
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+    };
+  }
+
+  async signupWithPassword(dto: { name: string; username: string; email: string; password: string }) {
+    const username = (dto.username || '').trim().toLowerCase();
+    const email = (dto.email || '').trim().toLowerCase();
+
+    if (RESERVED_USERNAMES.has(username)) {
+      throw new BadRequestException('এই ইউজারনেমটি সংরক্ষিত। অন্য একটি ইউজারনেম ব্যবহার করুন।');
+    }
+
+    if (await this.db.isUsernameTaken(username)) {
+      throw new ConflictException('ইউজারনেমটি আগে থেকেই নেওয়া (Username already taken)');
+    }
+
+    if (await this.db.isEmailTaken(email)) {
+      throw new ConflictException('ইমেইলটি আগে থেকেই নিবন্ধিত (Email already registered)');
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const password_hash = await bcrypt.hash(dto.password, salt);
+
+    const user = await this.db.createUserFromVerification({
+      name: dto.name,
+      username,
+      email,
+      password_hash,
+    });
+
+    const tokens = this.generateTokens(user);
+    return {
+      user: this.sanitizeUser(user),
+      isNewUser: true,
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+    };
+  }
 }

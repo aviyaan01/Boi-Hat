@@ -19,6 +19,8 @@ import {
   RequestOtpDto,
   VerifyOtpDto,
   RefreshTokenDto,
+  LoginPasswordDto,
+  SignupPasswordDto,
 } from './dto/auth.dto';
 import { Response, Request } from 'express';
 import { JwtAuthGuard } from '../../common/jwt-auth.guard';
@@ -167,6 +169,57 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.authService.verifyOtp(dto.phone, dto.code);
+
+    res.cookie('refreshToken', result.refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+      path: '/auth/refresh',
+    });
+
+    return {
+      user: result.user,
+      isNewUser: result.isNewUser,
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+    };
+  }
+
+  // ==========================================================================
+  // Email / Username + Password Login & Signup
+  // ==========================================================================
+  @Post('login/password')
+  @HttpCode(HttpStatus.OK)
+  async loginWithPassword(
+    @Body() dto: LoginPasswordDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.loginWithPassword(dto);
+
+    res.cookie('refreshToken', result.refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+      path: '/auth/refresh',
+    });
+
+    return {
+      user: result.user,
+      isNewUser: result.isNewUser,
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+    };
+  }
+
+  @Post('signup/password')
+  @HttpCode(HttpStatus.CREATED)
+  async signupWithPassword(
+    @Body() dto: SignupPasswordDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.signupWithPassword(dto);
 
     res.cookie('refreshToken', result.refreshToken, {
       httpOnly: true,

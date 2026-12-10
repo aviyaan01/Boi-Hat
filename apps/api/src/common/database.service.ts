@@ -23,6 +23,7 @@ import {
 } from '@boi-hat/shared-types';
 import { CATEGORIES_SEED, AUTHORS_SEED, PUBLISHERS_SEED, SHOPS_SEED } from '../../prisma/seed/seedData';
 import { generate160Books } from '../../prisma/seed/seedBooks';
+import * as bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 
 export const AD_PACKAGES: AdPackage[] = [
@@ -138,6 +139,7 @@ export class DatabaseService implements OnModuleInit {
       username: 'boihat_admin',
       email: 'admin@boihat.com',
       role: Role.ADMIN,
+      password_hash: bcrypt.hashSync('Admin@1234', 10),
       avatar_url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&q=80',
       city: 'Dhaka',
       area: 'Shahbagh',
@@ -157,6 +159,7 @@ export class DatabaseService implements OnModuleInit {
       username: 'tanvir_seller',
       email: 'tanvir@example.com',
       role: Role.SELLER,
+      password_hash: bcrypt.hashSync('Seller@1234', 10),
       avatar_url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&q=80',
       city: 'Dhaka',
       area: 'Nilkhet',
@@ -176,6 +179,7 @@ export class DatabaseService implements OnModuleInit {
       username: 'farhana_seller',
       email: 'farhana@example.com',
       role: Role.SELLER,
+      password_hash: bcrypt.hashSync('Seller@1234', 10),
       avatar_url: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&q=80',
       city: 'Dhaka',
       area: 'Dhanmondi',
@@ -195,6 +199,7 @@ export class DatabaseService implements OnModuleInit {
       username: 'sabbir_buyer',
       email: 'sabbir@example.com',
       role: Role.BUYER,
+      password_hash: bcrypt.hashSync('User@1234', 10),
       avatar_url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&q=80',
       city: 'Dhaka',
       area: 'Uttara',
@@ -627,7 +632,7 @@ export class DatabaseService implements OnModuleInit {
     return !!existing;
   }
 
-  async createUserFromVerification(data: { name: string; username: string; email: string }) {
+  async createUserFromVerification(data: { name: string; username: string; email: string; password_hash?: string }) {
     return this.acquireLock(async () => {
       const lowerUsername = data.username.trim().toLowerCase();
       const lowerEmail = data.email.trim().toLowerCase();
@@ -652,6 +657,7 @@ export class DatabaseService implements OnModuleInit {
               name: trimmedName,
               username: lowerUsername,
               email: lowerEmail,
+              password_hash: data.password_hash || null,
               role: Role.BUYER,
               status: 'active',
               avatar_url: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(trimmedName)}`,
@@ -679,6 +685,7 @@ export class DatabaseService implements OnModuleInit {
         name: trimmedName,
         username: lowerUsername,
         email: lowerEmail,
+        password_hash: data.password_hash || null,
         role: Role.BUYER,
         status: 'active',
         avatar_url: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(trimmedName)}`,

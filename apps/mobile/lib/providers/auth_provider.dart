@@ -311,4 +311,91 @@ class AuthProvider extends ChangeNotifier {
       return false;
     }
   }
+
+  // ==========================================================================
+  // Email / Username + Password Auth
+  // ==========================================================================
+  Future<bool> loginWithPassword({
+    required String identifier,
+    required String password,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final res = await ApiClient.post('/auth/login/password', {
+        'identifier': identifier.trim().toLowerCase(),
+        'password': password,
+      });
+
+      if (res is Map) {
+        final accessToken = res['accessToken'] ?? res['token'];
+        final refreshToken = res['refreshToken'];
+        if (accessToken != null) {
+          _token = accessToken.toString();
+          await ApiClient.setToken(_token!);
+        }
+        if (refreshToken != null) {
+          await ApiClient.setRefreshToken(refreshToken.toString());
+        }
+        if (res['user'] != null && res['user'] is Map<String, dynamic>) {
+          _user = UserModel.fromJson(res['user']);
+        }
+      }
+
+      _isLoading = false;
+      notifyListeners();
+      return _user != null;
+    } catch (e) {
+      _isLoading = false;
+      _errorMessage = AuthLocalizations.mapError(e);
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<bool> signupWithPassword({
+    required String name,
+    required String username,
+    required String email,
+    required String password,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final res = await ApiClient.post('/auth/signup/password', {
+        'name': name.trim(),
+        'username': username.trim().toLowerCase(),
+        'email': email.trim().toLowerCase(),
+        'password': password,
+      });
+
+      if (res is Map) {
+        final accessToken = res['accessToken'] ?? res['token'];
+        final refreshToken = res['refreshToken'];
+        if (accessToken != null) {
+          _token = accessToken.toString();
+          await ApiClient.setToken(_token!);
+        }
+        if (refreshToken != null) {
+          await ApiClient.setRefreshToken(refreshToken.toString());
+        }
+        if (res['user'] != null && res['user'] is Map<String, dynamic>) {
+          _user = UserModel.fromJson(res['user']);
+        }
+      }
+
+      _isLoading = false;
+      notifyListeners();
+      return _user != null;
+    } catch (e) {
+      _isLoading = false;
+      _errorMessage = AuthLocalizations.mapError(e);
+      notifyListeners();
+      rethrow;
+    }
+  }
 }

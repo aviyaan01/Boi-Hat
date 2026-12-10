@@ -29,12 +29,15 @@ class AuthSheet extends StatefulWidget {
 
 class _AuthSheetState extends State<AuthSheet> {
   late bool _isSignup;
+  bool _usePasswordMode = true;
+  bool _obscurePassword = true;
   int _step = 1; // 1: Input details, 2: 6-box OTP verification
 
   // Signup Controllers
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _usernameController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
 
   // Login Controller
   final TextEditingController _identifierController = TextEditingController();
@@ -77,6 +80,7 @@ class _AuthSheetState extends State<AuthSheet> {
     _nameController.dispose();
     _usernameController.dispose();
     _emailController.dispose();
+    _passwordController.dispose();
     _identifierController.dispose();
     for (final c in _otpControllers) {
       c.dispose();
@@ -212,6 +216,85 @@ class _AuthSheetState extends State<AuthSheet> {
   // ==========================================================================
   // Request Code (Signup or Login)
   // ==========================================================================
+  Future<void> _handlePasswordAuth() async {
+    setState(() {
+      _localError = null;
+      _showLoginShortcut = false;
+    });
+
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    final password = _passwordController.text;
+
+    if (password.length < 6) {
+      setState(() => _localError = 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে');
+      return;
+    }
+
+    if (_isSignup) {
+      final nameErr = AuthValidators.validateName(_nameController.text);
+      final usernameErr = AuthValidators.validateUsername(_usernameController.text);
+      final emailErr = AuthValidators.validateEmail(_emailController.text);
+
+      if (nameErr != null ||
+          usernameErr != null ||
+          emailErr != null ||
+          (_usernameAvailable != true && !_usernameInconclusive)) {
+        setState(() => _localError = nameErr ?? usernameErr ?? emailErr ?? _usernameMessage);
+        return;
+      }
+
+      try {
+        final success = await auth.signupWithPassword(
+          name: _nameController.text.trim(),
+          username: _usernameController.text.trim().toLowerCase(),
+          email: _emailController.text.trim().toLowerCase(),
+          password: password,
+        );
+        if (success && mounted) {
+          Navigator.of(context).pop();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('অভিনন্দন! রেজিস্ট্রেশন সফল হয়েছে।'),
+              backgroundColor: AppTheme.primary,
+            ),
+          );
+        }
+      } catch (e) {
+        final errText = AuthLocalizations.mapError(e);
+        setState(() {
+          _localError = errText;
+          if (errText.contains('ইতিমধ্যে অ্যাকাউন্ট খোলা হয়েছে') || errText.contains('already registered')) {
+            _showLoginShortcut = true;
+          }
+        });
+      }
+    } else {
+      final idErr = AuthValidators.validateIdentifier(_identifierController.text);
+      if (idErr != null) {
+        setState(() => _localError = idErr);
+        return;
+      }
+
+      try {
+        final success = await auth.loginWithPassword(
+          identifier: _identifierController.text.trim().toLowerCase(),
+          password: password,
+        );
+        if (success && mounted) {
+          Navigator.of(context).pop();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('সফলভাবে লগইন হয়েছে!'),
+              backgroundColor: AppTheme.primary,
+            ),
+          );
+        }
+      } catch (e) {
+        setState(() => _localError = AuthLocalizations.mapError(e));
+      }
+    }
+  }
+
   Future<void> _handleSendCode() async {
     setState(() {
       _localError = null;
@@ -485,6 +568,9 @@ class _AuthSheetState extends State<AuthSheet> {
       if (_identifierController.text.trim().isEmpty) {
         return 'ইমেইল বা ইউজারনেম লিখুন';
       }
+      if (_usePasswordMode && _passwordController.text.length < 6) {
+        return 'কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড লিখুন';
+      }
       return null;
     }
 
@@ -510,6 +596,10 @@ class _AuthSheetState extends State<AuthSheet> {
     final emailErr = AuthValidators.validateEmail(_emailController.text);
     if (emailErr != null) {
       return _emailController.text.trim().isEmpty ? 'ইমেইল ঠিকানা লিখুন' : emailErr;
+    }
+
+    if (_usePasswordMode && _passwordController.text.length < 6) {
+      return 'কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড লিখুন';
     }
 
     return null;
@@ -877,7 +967,7 @@ class _AuthSheetState extends State<AuthSheet> {
                 TextField(
                   controller: _identifierController,
                   keyboardType: TextInputType.emailAddress,
-                  textInputAction: TextInputAction.done,
+                  textInputAction: _usePasswordMode ? TextInputAction.next : TextInputAction.done,
                   autofillHints: const [AutofillHints.username, AutofillHints.email],
                   decoration: InputDecoration(
                     labelText: AuthLocalizations.loginIdentifierLabel,
@@ -886,17 +976,46 @@ class _AuthSheetState extends State<AuthSheet> {
                   ),
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) {
-                    if (isSignupButtonEnabled && !auth.isLoading) {
+                    if (!_usePasswordMode && isSignupButtonEnabled && !auth.isLoading) {
                       _handleSendCode();
+                    }
+                  },
+                ),
+              ],
+              if (_usePasswordMode) ...[
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _passwordController,
+                  obscureText: _obscurePassword,
+                  textInputAction: TextInputAction.done,
+                  autofillHints: const [AutofillHints.password],
+                  decoration: InputDecoration(
+                    labelText: 'পাসওয়ার্ড *',
+                    hintText: 'কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড',
+                    prefixIcon: const Icon(Icons.lock_outline, color: AppTheme.primary),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        color: AppTheme.textSecondary,
+                      ),
+                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                    ),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) {
+                    if (isSignupButtonEnabled && !auth.isLoading) {
+                      _handlePasswordAuth();
                     }
                   },
                 ),
               ],
               const SizedBox(height: 18),
 
-              // "কোড পাঠান" Action Button
+              // Primary Action Button (Password or Send OTP Code)
               ElevatedButton(
-                onPressed: (isSignupButtonEnabled && !auth.isLoading) ? _handleSendCode : null,
+                onPressed: (isSignupButtonEnabled && !auth.isLoading)
+                    ? (_usePasswordMode ? _handlePasswordAuth : _handleSendCode)
+                    : null,
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -908,9 +1027,24 @@ class _AuthSheetState extends State<AuthSheet> {
                         child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                       )
                     : Text(
-                        AuthLocalizations.sendCodeBtn,
+                        _usePasswordMode
+                            ? (_isSignup ? 'অ্যাকাউন্ট তৈরি করুন' : 'লগইন করুন')
+                            : AuthLocalizations.sendCodeBtn,
                         style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                       ),
+              ),
+              const SizedBox(height: 6),
+              TextButton(
+                onPressed: () => setState(() {
+                  _usePasswordMode = !_usePasswordMode;
+                  _localError = null;
+                }),
+                child: Text(
+                  _usePasswordMode
+                      ? 'অথবা ইমেইল কোড (OTP) দিয়ে ${_isSignup ? "সাইন আপ" : "লগইন"} করুন'
+                      : 'অথবা পাসওয়ার্ড দিয়ে ${_isSignup ? "সাইন আপ" : "লগইন"} করুন',
+                  style: const TextStyle(fontSize: 12, color: AppTheme.primary, fontWeight: FontWeight.w600),
+                ),
               ),
 
               // Disabled reason helper text
