@@ -5,8 +5,21 @@ import { PrismaClient } from '@prisma/client';
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PrismaService.name);
   public isConnected = false;
+  private connectPromise: Promise<void> | null = null;
 
   async onModuleInit() {
+    await this.ensureConnected();
+  }
+
+  async ensureConnected(): Promise<void> {
+    if (this.isConnected) return;
+    if (!this.connectPromise) {
+      this.connectPromise = this.connectWithRetries();
+    }
+    return this.connectPromise;
+  }
+
+  private async connectWithRetries(): Promise<void> {
     const isProduction = process.env.NODE_ENV === 'production';
     const databaseUrl = process.env.DATABASE_URL;
 

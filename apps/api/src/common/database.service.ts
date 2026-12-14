@@ -120,6 +120,7 @@ export class DatabaseService implements OnModuleInit {
   async onModuleInit() {
     const isProduction = process.env.NODE_ENV === 'production';
     if (isProduction) {
+      await this.prisma.ensureConnected();
       if (!this.prisma.isConnected) {
         throw new Error('FATAL: DatabaseService cannot initialize in production without an active Prisma PostgreSQL connection.');
       }
