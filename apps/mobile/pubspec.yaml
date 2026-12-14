@@ -42,6 +42,8 @@ dependencies:
   sentry_flutter: ^10.3.0
   package_info_plus: ^10.2.2
   flutter_secure_storage: ^11.2.0
+  flutter_image_compress: ^2.3.0
+  http_parser: ^4.1.2
 
 dev_dependencies:
   flutter_test:

@@ -41,6 +41,9 @@ describe('HealthController', () => {
     expect(capturedData.service).toBe('boi-hat-api');
     expect(capturedData.db).toBe('ok');
     expect(capturedData.timestamp).toBeDefined();
+    expect(Array.isArray(capturedData.cors)).toBe(true);
+    expect(typeof capturedData.cloudinary).toBe('boolean');
+    expect(['mock', 'sandbox', 'live', 'disabled']).toContain(capturedData.payments);
   });
 
   it('should return db down when prisma ping throws an error', async () => {

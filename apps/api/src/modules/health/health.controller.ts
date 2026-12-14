@@ -1,6 +1,11 @@
 import { Controller, Get, Res, HttpStatus } from '@nestjs/common';
 import { Response } from 'express';
 import { PrismaService } from '../../common/prisma.service';
+import {
+  parseCorsOrigins,
+  isCloudinaryConfigured,
+  getPaymentsMode,
+} from '../../common/env.validation';
 
 @Controller('health')
 export class HealthController {
@@ -30,6 +35,9 @@ export class HealthController {
       service: 'boi-hat-api',
       timestamp: new Date().toISOString(),
       db: dbStatus,
+      cors: parseCorsOrigins(process.env.CORS_ORIGINS),
+      cloudinary: isCloudinaryConfigured(),
+      payments: getPaymentsMode(),
     });
   }
 }

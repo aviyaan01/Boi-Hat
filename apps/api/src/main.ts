@@ -3,7 +3,12 @@ import { AppModule } from './app.module';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { ResponseInterceptor } from './common/response.interceptor';
 import { HttpExceptionFilter } from './common/http-exception.filter';
-import { validateEnvironmentOrExit } from './common/env.validation';
+import {
+  validateEnvironmentOrExit,
+  logStartupDiagnostics,
+  parseCorsOrigins,
+  normalizeCorsOrigin,
+} from './common/env.validation';
 import * as cookieParser from 'cookie-parser';
 import * as compression from 'compression';
 import helmet from 'helmet';
@@ -14,6 +19,7 @@ async function bootstrap() {
   validateEnvironmentOrExit();
 
   const logger = new Logger('BoiHatAPI');
+  logStartupDiagnostics(logger);
   const app = await NestFactory.create(AppModule);
 
   // Trust proxy for real client IP extraction behind Render / reverse proxies / CDNs
@@ -31,20 +37,29 @@ async function bootstrap() {
   app.enableShutdownHooks();
 
   // CORS configuration
-  const rawCors = process.env.CORS_ORIGINS;
   const isProduction = process.env.NODE_ENV === 'production';
-  const allowedOrigins = rawCors ? rawCors.split(',').map((s) => s.trim()).filter(Boolean) : [];
+  const allowedOrigins = parseCorsOrigins(process.env.CORS_ORIGINS);
+  const loggedBlockedOrigins = new Set<string>();
 
   app.enableCors({
     origin: (origin, callback) => {
-      // In dev, or non-browser clients (mobile app, curl, adb) where origin is undefined, permit request
-      if (!origin || !isProduction) {
+      // Permit non-browser requests without Origin header (curl, mobile apps, server-to-server)
+      if (!origin) {
         return callback(null, true);
       }
-      if (allowedOrigins.length === 0 || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+      const normalized = normalizeCorsOrigin(origin);
+      if (
+        (!isProduction && allowedOrigins.length === 0) ||
+        allowedOrigins.includes('*') ||
+        allowedOrigins.includes(normalized)
+      ) {
         return callback(null, true);
       }
-      return callback(new Error(`CORS blocked for origin: ${origin}`), false);
+      if (!loggedBlockedOrigins.has(normalized)) {
+        loggedBlockedOrigins.add(normalized);
+        logger.warn(`CORS blocked origin: ${normalized}`);
+      }
+      return callback(new Error(`CORS blocked for origin: ${normalized}`), false);
     },
     credentials: true,
   });

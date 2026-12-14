@@ -1,18 +1,40 @@
 import { ApiResponse } from '@boi-hat/shared-types';
 
-const getApiBaseUrl = () => {
-  if (process.env.NEXT_PUBLIC_API_URL) return process.env.NEXT_PUBLIC_API_URL;
+export function getApiBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
+  if (configured) {
+    return configured;
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'Configuration error: NEXT_PUBLIC_API_URL is missing in production. Set NEXT_PUBLIC_API_URL to your HTTPS API URL (e.g. https://boi-hat-api.onrender.com) in Vercel Environment Variables.',
+    );
+  }
+
   if (typeof window !== 'undefined' && window.location.hostname && window.location.hostname !== 'localhost') {
     return `http://${window.location.hostname}:4000`;
   }
   return 'http://localhost:4000';
-};
+}
 
 export async function fetchApi<T = any>(
   endpoint: string,
   options: RequestInit = {},
 ): Promise<ApiResponse<T>> {
-  const baseUrl = getApiBaseUrl();
+  let baseUrl: string;
+  try {
+    baseUrl = getApiBaseUrl();
+  } catch (err: any) {
+    return {
+      success: false,
+      error: {
+        code: 'CONFIG_ERROR',
+        message: err?.message || 'NEXT_PUBLIC_API_URL is not configured',
+      },
+    };
+  }
+
   const url = `${baseUrl}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
 
   const headers: Record<string, string> = {
@@ -45,4 +67,3 @@ export async function fetchApi<T = any>(
     };
   }
 }
-

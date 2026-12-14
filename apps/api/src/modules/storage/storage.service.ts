@@ -1,8 +1,9 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { StorageProvider, StorageUploadResult } from './storage.interface';
 import { CloudinaryStorageProvider } from './cloudinary-storage.provider';
 import { LocalStorageProvider } from './local-storage.provider';
+import { isCloudinaryConfigured } from '../../common/env.validation';
 
 @Injectable()
 export class StorageService implements StorageProvider, OnModuleInit {
@@ -38,6 +39,11 @@ export class StorageService implements StorageProvider, OnModuleInit {
   }
 
   async uploadImage(file: Express.Multer.File, folder = 'boihat/books'): Promise<StorageUploadResult> {
+    if (this.activeProvider === this.cloudinaryProvider && !isCloudinaryConfigured()) {
+      throw new ServiceUnavailableException(
+        'ছবি আপলোড সার্ভিস (Cloudinary) কনফিগার করা নেই (Image upload service is not configured)',
+      );
+    }
     return this.activeProvider.uploadImage(file, folder);
   }
 
