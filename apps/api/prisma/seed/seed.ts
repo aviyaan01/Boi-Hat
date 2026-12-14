@@ -2,6 +2,11 @@ import { PrismaClient } from '@prisma/client';
 import { CATEGORIES_SEED, AUTHORS_SEED, PUBLISHERS_SEED, SHOPS_SEED } from './seedData';
 import { generate160Books } from './seedBooks';
 import * as bcrypt from 'bcryptjs';
+import * as dotenv from 'dotenv';
+import * as path from 'path';
+
+dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
+dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 
 const prisma = new PrismaClient();
 
@@ -18,48 +23,72 @@ async function main() {
   // 1. Seed Users
   const salt = await bcrypt.genSalt(10);
   const hashedOtp = await bcrypt.hash('123456', salt);
+  const adminPasswordHash = await bcrypt.hash('Admin@1234', salt);
+  const sellerPasswordHash = await bcrypt.hash('Seller@1234', salt);
+  const userPasswordHash = await bcrypt.hash('User@1234', salt);
 
   const admin = await prisma.user.upsert({
     where: { phone: '+8801700000000' },
-    update: {},
+    update: {
+      username: 'boihat_admin',
+      password_hash: adminPasswordHash,
+      email_verified_at: new Date(),
+    },
     create: {
       phone: '+8801700000000',
       name: 'Boi-Hat Admin (এডমিন)',
+      username: 'boihat_admin',
       email: 'admin@boihat.com',
+      password_hash: adminPasswordHash,
       role: 'admin',
       city: 'Dhaka',
       area: 'Shahbagh',
       is_phone_verified: true,
+      email_verified_at: new Date(),
       otp_code: hashedOtp,
     },
   });
 
   const seller1 = await prisma.user.upsert({
     where: { phone: '+8801711111111' },
-    update: {},
+    update: {
+      username: 'tanvir_seller',
+      password_hash: sellerPasswordHash,
+      email_verified_at: new Date(),
+    },
     create: {
       phone: '+8801711111111',
       name: 'Tanvir Ahmed (তানভীর আহমেদ)',
+      username: 'tanvir_seller',
       email: 'tanvir@example.com',
+      password_hash: sellerPasswordHash,
       role: 'seller',
       city: 'Dhaka',
       area: 'Nilkhet',
       is_phone_verified: true,
+      email_verified_at: new Date(),
       otp_code: hashedOtp,
     },
   });
 
   const seller2 = await prisma.user.upsert({
     where: { phone: '+8801722222222' },
-    update: {},
+    update: {
+      username: 'farhana_seller',
+      password_hash: sellerPasswordHash,
+      email_verified_at: new Date(),
+    },
     create: {
       phone: '+8801722222222',
       name: 'Farhana Rahman (ফারহানা রহমান)',
+      username: 'farhana_seller',
       email: 'farhana@example.com',
+      password_hash: sellerPasswordHash,
       role: 'seller',
       city: 'Dhaka',
       area: 'Dhanmondi',
       is_phone_verified: true,
+      email_verified_at: new Date(),
       otp_code: hashedOtp,
     },
   });
@@ -81,15 +110,22 @@ async function main() {
 
   const buyer1 = await prisma.user.upsert({
     where: { phone: '+8801733333333' },
-    update: {},
+    update: {
+      username: 'sabbir_buyer',
+      password_hash: userPasswordHash,
+      email_verified_at: new Date(),
+    },
     create: {
       phone: '+8801733333333',
       name: 'Sabbir Hossain (সাব্বির হোসেন)',
+      username: 'sabbir_buyer',
       email: 'sabbir@example.com',
+      password_hash: userPasswordHash,
       role: 'buyer',
       city: 'Dhaka',
       area: 'Uttara',
       is_phone_verified: true,
+      email_verified_at: new Date(),
       otp_code: hashedOtp,
     },
   });

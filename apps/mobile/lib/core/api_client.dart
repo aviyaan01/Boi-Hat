@@ -10,7 +10,7 @@ class ApiClient {
   // Compile-time default public HTTPS URL. Override via --dart-define=API_BASE_URL=https://...
   static const String _envBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://boi-hat-api.onrender.com',
+    defaultValue: 'https://boi-hat-2.onrender.com',
   );
   static const int _defaultPort = 4000;
 
