@@ -11,9 +11,10 @@ import { MapPin, Sparkles, Award, Heart, Zap } from 'lucide-react';
 interface BookCardProps {
   book: BookDetail;
   initialWishlisted?: boolean;
+  onWishlistToggle?: (bookId: string, isWishlisted: boolean) => void;
 }
 
-export default function BookCard({ book, initialWishlisted = false }: BookCardProps) {
+export default function BookCard({ book, initialWishlisted = false, onWishlistToggle }: BookCardProps) {
   const { locale, formatPrice, t } = useI18n();
   const { user, openAuthModal } = useAuth();
   const [isWishlisted, setIsWishlisted] = useState(initialWishlisted);
@@ -58,6 +59,7 @@ export default function BookCard({ book, initialWishlisted = false }: BookCardPr
     } else {
       await fetchApi(`/wishlist/${book.id}`, { method: 'DELETE' });
     }
+    onWishlistToggle?.(book.id, nextState);
   };
 
   return (

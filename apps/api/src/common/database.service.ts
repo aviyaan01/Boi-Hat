@@ -1365,23 +1365,25 @@ export class DatabaseService implements OnModuleInit {
       (c) => c.buyer_id === userId || c.seller_id === userId,
     );
 
-    return threads.map((t) => {
-      const book = this.getBookById(t.book_id);
-      const buyer = this.users.find((u) => u.id === t.buyer_id);
-      const seller = this.users.find((u) => u.id === t.seller_id);
-      const threadMsgs = this.messages
-        .filter((m) => m.conversation_id === t.id)
-        .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-      const last_message = threadMsgs.length > 0 ? threadMsgs[threadMsgs.length - 1] : null;
+    return Promise.all(
+      threads.map(async (t) => {
+        const book = await this.getBookById(t.book_id);
+        const buyer = this.users.find((u) => u.id === t.buyer_id);
+        const seller = this.users.find((u) => u.id === t.seller_id);
+        const threadMsgs = this.messages
+          .filter((m) => m.conversation_id === t.id)
+          .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+        const last_message = threadMsgs.length > 0 ? threadMsgs[threadMsgs.length - 1] : null;
 
-      return {
-        ...t,
-        book,
-        buyer,
-        seller,
-        last_message,
-      };
-    });
+        return {
+          ...t,
+          book,
+          buyer,
+          seller,
+          last_message,
+        };
+      }),
+    );
   }
 
   async getOrCreateConversation(buyerId: string, sellerId: string, bookId: string) {

@@ -166,12 +166,14 @@ function MessagesContent() {
                   </div>
                 </div>
 
-                <Link
-                  href={`/books/${activeThread.book?.id}`}
-                  className="px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-xl text-xs font-semibold hover:bg-emerald-100 transition"
-                >
-                  বইয়ের বিবরণ
-                </Link>
+                {(activeThread.book?.id || activeThread.book_id) && (
+                  <Link
+                    href={`/books/${activeThread.book?.id || activeThread.book_id}`}
+                    className="px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-xl text-xs font-semibold hover:bg-emerald-100 transition"
+                  >
+                    বইয়ের বিবরণ
+                  </Link>
+                )}
               </div>
 
               {/* Messages timeline */}

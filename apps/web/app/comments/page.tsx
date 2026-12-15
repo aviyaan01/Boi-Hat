@@ -1,28 +1,37 @@
 import { neon } from '@neondatabase/serverless';
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 
-export default async function Page() {
+export default async function Page({
+  searchParams,
+}: {
+  searchParams?: { error?: string };
+}) {
   async function create(formData: FormData) {
     'use server';
     const dbUrl = process.env.DATABASE_URL;
     if (!dbUrl || dbUrl.includes('***') || dbUrl.includes('localhost')) {
-      throw new Error(
-        'Please configure your real unmasked Neon DATABASE_URL in .env (currently it has asterisks or localhost).'
-      );
+      redirect('/comments?error=missing_db');
     }
 
-    const sql = neon(dbUrl);
-    const comment = formData.get('comment');
+    try {
+      const sql = neon(dbUrl);
+      const comment = formData.get('comment');
 
-    await sql`CREATE TABLE IF NOT EXISTS comments (
-      id SERIAL PRIMARY KEY,
-      comment TEXT,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    );`;
+      await sql`CREATE TABLE IF NOT EXISTS comments (
+        id SERIAL PRIMARY KEY,
+        comment TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );`;
 
-    await sql`INSERT INTO comments (comment) VALUES (${comment?.toString() ?? ''})`;
+      await sql`INSERT INTO comments (comment) VALUES (${comment?.toString() ?? ''})`;
 
-    revalidatePath('/comments');
+      revalidatePath('/comments');
+      redirect('/comments');
+    } catch (err: any) {
+      if (err?.digest?.startsWith('NEXT_REDIRECT')) throw err;
+      redirect(`/comments?error=${encodeURIComponent(err?.message || 'db_error')}`);
+    }
   }
 
   let comments: any[] = [];
@@ -55,6 +64,18 @@ export default async function Page() {
       {(!dbUrl || dbUrl.includes('***')) && (
         <div style={{ background: '#FFFBEB', border: '1px solid #FCD34D', color: '#B45309', padding: '12px 16px', borderRadius: 8, marginBottom: 20, fontSize: 14 }}>
           ⚠️ <strong>সতর্কতা (Action Required):</strong> আপনার <code>.env</code> ফাইলে <code>DATABASE_URL</code>-এ তারকাচিহ্ন (<code>************</code>) রয়েছে। Neon ড্যাশবোর্ড থেকে পাসওয়ার্ড আনহাইড (Show password) করে আসল কানেকশন স্ট্রিংটি পেস্ট করুন।
+        </div>
+      )}
+
+      {searchParams?.error === 'missing_db' && (
+        <div style={{ background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#B91C1C', padding: '12px 16px', borderRadius: 8, marginBottom: 20, fontSize: 14 }}>
+          ❌ <strong>Database Not Configured:</strong> <code>apps/web/.env.local</code>-এ <code>DATABASE_URL</code> সেট করা নেই।
+        </div>
+      )}
+
+      {searchParams?.error && searchParams.error !== 'missing_db' && (
+        <div style={{ background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#B91C1C', padding: '12px 16px', borderRadius: 8, marginBottom: 20, fontSize: 14 }}>
+          ❌ <strong>Submit Error:</strong> {searchParams.error}
         </div>
       )}
 

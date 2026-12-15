@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../lib/auth';
@@ -40,6 +40,37 @@ export default function Navbar() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [notifications, setNotifications] = useState<any[]>([]);
+  const notificationsRef = useRef<HTMLDivElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        notificationsRef.current &&
+        !notificationsRef.current.contains(event.target as Node)
+      ) {
+        setNotificationsOpen(false);
+      }
+      if (
+        userMenuRef.current &&
+        !userMenuRef.current.contains(event.target as Node)
+      ) {
+        setUserDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setNotificationsOpen(false);
+        setUserDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     async function loadNotifications() {
@@ -143,11 +174,15 @@ export default function Navbar() {
 
               {/* Notifications Popover (Phase 2) */}
               {user && (
-                <div className="relative">
+                <div className="relative" ref={notificationsRef}>
                   <button
-                    onClick={() => setNotificationsOpen(!notificationsOpen)}
+                    onClick={() => {
+                      setUserDropdownOpen(false);
+                      setNotificationsOpen(!notificationsOpen);
+                    }}
                     className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-gray-100 rounded-full transition relative"
                     title="Notifications"
+                    aria-label="Notifications"
                   >
                     <Bell className="w-5 h-5" />
                     {unreadNotifCount > 0 && (
@@ -184,17 +219,21 @@ export default function Navbar() {
               {/* Sell a Book Button */}
               <Link
                 href="/post-ad"
+                aria-label={t('app.sell_book') || 'বই বিক্রি করুন'}
                 className="flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white rounded-full text-xs sm:text-sm font-semibold shadow-md hover:shadow-lg transition transform active:scale-95"
               >
                 <PlusCircle className="w-4 h-4" />
-                <span className="hidden xs:inline">{t('app.sell_book')}</span>
+                <span>{t('app.sell_book')}</span>
               </Link>
 
               {/* User Menu / Login */}
               {user ? (
-                <div className="relative">
+                <div className="relative" ref={userMenuRef}>
                   <button
-                    onClick={() => setUserDropdownOpen(!userDropdownOpen)}
+                    onClick={() => {
+                      setNotificationsOpen(false);
+                      setUserDropdownOpen(!userDropdownOpen);
+                    }}
                     className="flex items-center gap-2 p-1.5 rounded-full hover:bg-gray-100 transition border border-gray-200"
                   >
                     <img

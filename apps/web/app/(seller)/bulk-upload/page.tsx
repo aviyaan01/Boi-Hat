@@ -38,6 +38,7 @@ export default function BulkUploadPage() {
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<BulkImportResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [showTemplatePreview, setShowTemplatePreview] = useState(false);
 
   if (!user) {
     return (
@@ -262,12 +263,33 @@ export default function BulkUploadPage() {
 
           <button
             type="button"
-            onClick={handleDownloadTemplate}
+            onClick={() => setShowTemplatePreview((prev) => !prev)}
             className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-semibold transition"
           >
-            টেমপ্লেট দেখুন
+            {showTemplatePreview ? 'টেমপ্লেট লুকান' : 'টেমপ্লেট দেখুন'}
           </button>
         </div>
+
+        {showTemplatePreview && (
+          <div className="mt-4 text-left bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-800">নমুনা CSV ফরম্যাট (Template Preview)</span>
+              <button
+                type="button"
+                onClick={handleDownloadTemplate}
+                className="text-xs font-semibold text-emerald-700 hover:underline flex items-center gap-1"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>ডাউনলোড করুন</span>
+              </button>
+            </div>
+            <pre className="text-[11px] text-slate-700 bg-white p-3 rounded-xl border border-slate-200 overflow-x-auto font-mono">
+{`isbn,title_bn,title_en,author,category,condition,original_price,price,stock_quantity,shelf_location,description
+9789845023015,জোছনা ও জননীর গল্প,Jochona O Jononir Golpo,হুমায়ূন আহমেদ,উপন্যাস,GOOD,650,380,3,তাক-A1,চমৎকার সংরক্ষিত কপি
+9789844583210,দীপু নাম্বার টু,Dipu Number Two,মুহম্মদ জাফর ইকবাল,কিশোর সাহিত্য,LIKE_NEW,220,140,5,তাক-B3,নতুন মতো পাতা`}
+            </pre>
+          </div>
+        )}
       </div>
 
       {/* Error Message */}

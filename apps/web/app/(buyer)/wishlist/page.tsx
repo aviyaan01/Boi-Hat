@@ -84,7 +84,16 @@ export default function WishlistPage() {
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
           {wishlist.map((book) => (
-            <BookCard key={book.id} book={book} initialWishlisted={true} />
+            <BookCard
+              key={book.id}
+              book={book}
+              initialWishlisted={true}
+              onWishlistToggle={(bookId, isWishlisted) => {
+                if (!isWishlisted) {
+                  setWishlist((prev) => prev.filter((item) => item.id !== bookId));
+                }
+              }}
+            />
           ))}
         </div>
       )}
